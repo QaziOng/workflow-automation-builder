@@ -1,35 +1,39 @@
-import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 
-import { useAuth } from '../useAuth.js'
-import AuthForm from './AuthForm.jsx'
-import '../auth.css'
+import { useAuth } from "../useAuth.js";
+import AuthForm from "./AuthForm.jsx";
+import "../auth.css";
 
 function AuthPage({ mode }) {
-  const isRegister = mode === 'register'
-  const navigate = useNavigate()
-  const { login, register, initializationError } = useAuth()
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const isRegister = mode === "register";
+  const navigate = useNavigate();
+  const { login, register, initializationError } = useAuth();
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   async function handleSubmit(credentials) {
-    setIsSubmitting(true)
+    setIsSubmitting(true);
     try {
       if (isRegister) {
-        await register(credentials)
-        navigate('/login', { replace: true })
+        await register(credentials);
+        navigate("/login", { replace: true });
       } else {
-        await login(credentials)
-        navigate('/dashboard', { replace: true })
+        await login(credentials);
+        navigate("/dashboard", { replace: true });
       }
     } finally {
-      setIsSubmitting(false)
+      setIsSubmitting(false);
     }
   }
 
   return (
     <main className="auth-page">
       <header className="auth-topbar">
-        <Link className="auth-brand" to="/login" aria-label="Workflow Builder">
+        <Link
+          className="auth-brand"
+          to="/dashboard"
+          aria-label="Workflow Builder"
+        >
           <span className="auth-brand__mark" aria-hidden="true">
             W
           </span>
@@ -42,15 +46,15 @@ function AuthPage({ mode }) {
         <div className="auth-card">
           <div className="auth-card__intro">
             <p className="auth-eyebrow">
-              {isRegister ? 'GET STARTED' : 'WELCOME BACK'}
+              {isRegister ? "GET STARTED" : "WELCOME BACK"}
             </p>
             <h1 id="auth-title">
-              {isRegister ? 'Create your account' : 'Sign in to your workspace'}
+              {isRegister ? "Create your account" : "Sign in to your workspace"}
             </h1>
             <p className="auth-subtitle">
               {isRegister
-                ? 'Set up your space to start building workflows.'
-                : 'Enter your details to continue to your workflows.'}
+                ? "Set up your space to start building workflows."
+                : "Enter your details to continue to your workflows."}
             </p>
           </div>
 
@@ -62,9 +66,11 @@ function AuthPage({ mode }) {
           />
 
           <p className="auth-switch">
-            {isRegister ? 'Already have an account?' : 'New to Workflow Builder?'}{' '}
-            <Link to={isRegister ? '/login' : '/register'}>
-              {isRegister ? 'Sign in' : 'Create an account'}
+            {isRegister
+              ? "Already have an account?"
+              : "New to Workflow Builder?"}{" "}
+            <Link to={isRegister ? "/login" : "/register"}>
+              {isRegister ? "Sign in" : "Create an account"}
             </Link>
           </p>
         </div>
@@ -75,7 +81,7 @@ function AuthPage({ mode }) {
         <span>Build clear processes. Automate the repeatable.</span>
       </footer>
     </main>
-  )
+  );
 }
 
-export default AuthPage
+export default AuthPage;
