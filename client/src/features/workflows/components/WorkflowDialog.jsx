@@ -28,7 +28,7 @@ function WorkflowDialog({
         <div className="dashboard-dialog__header">
           <div>
             <p className="dashboard-eyebrow">
-              {isEditing ? "WORKFLOW DETAILS" : "NEW WORKFLOW"}
+              {isEditing ? "Workflow details" : "New workflow"}
             </p>
             <h2 id="workflow-dialog-title">
               {isEditing ? "Edit workflow" : "Create a workflow"}

@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import EmailVerification from "../models/email-verification.model.js";
 
 export async function connectDB() {
   const mongoURI = process.env.MONGODB_URI;
@@ -17,5 +18,23 @@ export async function connectDB() {
     );
   }
 
+  const collectionName = EmailVerification.collection.collectionName;
+  const database = mongoose.connection.db;
+  const collectionExists = await database
+    .listCollections({ name: collectionName }, { nameOnly: true })
+    .hasNext();
+
+  if (collectionExists) {
+    const indexes = await database.collection(collectionName).indexes();
+    const expiryIndex = indexes.find((index) => index.key.expiresAt === 1);
+    if (expiryIndex && expiryIndex.expireAfterSeconds !== 0) {
+      await database.command({
+        collMod: collectionName,
+        index: { keyPattern: { expiresAt: 1 }, expireAfterSeconds: 0 },
+      });
+    }
+  }
+
+  await EmailVerification.createIndexes();
   console.log("MongoDB connected successfully");
 }

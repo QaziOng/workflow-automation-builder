@@ -15,11 +15,27 @@ function AuthPage({ mode }) {
     setIsSubmitting(true);
     try {
       if (isRegister) {
-        await register(credentials);
-        navigate("/login", { replace: true });
+        const authenticatedUser = await register(credentials);
+        navigate("/dashboard", {
+          replace: true,
+          state: { unverifiedReminder: !authenticatedUser.isEmailVerified },
+        });
       } else {
-        await login(credentials);
-        navigate("/dashboard", { replace: true });
+        const result = await login(credentials);
+        if (result.otpRequired) {
+          navigate("/verify-login", {
+            replace: true,
+            state: {
+              challengeId: result.challengeId,
+              resendAvailableInSeconds: result.resendAvailableInSeconds,
+            },
+          });
+          return;
+        }
+        navigate("/dashboard", {
+          replace: true,
+          state: { unverifiedReminder: !result.isEmailVerified },
+        });
       }
     } finally {
       setIsSubmitting(false);

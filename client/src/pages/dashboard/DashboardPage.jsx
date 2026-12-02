@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, NavLink, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 
 import WorkflowDialog from "../../features/workflows/components/WorkflowDialog.jsx";
 import "../../features/workflows/dashboard.css";
@@ -7,19 +7,21 @@ import { useAuth } from "../../features/auth/useAuth.js";
 import * as workflowService from "../../services/workflowService.js";
 
 function DashboardPage() {
-  const navigate = useNavigate();
-  const { logout, user } = useAuth();
+  const location = useLocation();
+  const { user } = useAuth();
   const [workflows, setWorkflows] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [dialogWorkflow, setDialogWorkflow] = useState(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [deletingWorkflowId, setDeletingWorkflowId] = useState("");
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
-  const [logoutError, setLogoutError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState(
+    location.state?.unverifiedReminder
+      ? "Your account is unverified. Open Account to verify your email."
+      : "",
+  );
 
   useEffect(() => {
     let isMounted = true;
@@ -59,20 +61,6 @@ function DashboardPage() {
       setLoadError(error.message || "Unable to load workflows.");
     } finally {
       setIsLoading(false);
-    }
-  }
-
-  async function handleLogout() {
-    setIsLoggingOut(true);
-    setLogoutError("");
-
-    try {
-      await logout();
-      navigate("/login", { replace: true });
-    } catch (error) {
-      setLogoutError(error.message || "Unable to log out. Please try again.");
-    } finally {
-      setIsLoggingOut(false);
     }
   }
 
@@ -174,7 +162,7 @@ function DashboardPage() {
         </Link>
 
         <nav aria-label="Main navigation" className="dashboard-nav">
-          <p className="dashboard-nav__label">WORKSPACE</p>
+          <p className="dashboard-nav__label">Workspace</p>
           <NavLink
             className={({ isActive }) =>
               `dashboard-nav__link${isActive ? " dashboard-nav__link--active" : ""}`
@@ -183,20 +171,20 @@ function DashboardPage() {
             to="/dashboard"
           >
             <span aria-hidden="true" className="dashboard-nav__glyph">
-              ⌂
+              <DashboardGlyph />
             </span>
             Dashboard
           </NavLink>
           <a className="dashboard-nav__link" href="#workflows">
             <span aria-hidden="true" className="dashboard-nav__glyph">
-              ▤
+              <WorkflowGlyph />
             </span>
             Workflows
           </a>
         </nav>
 
         <div className="dashboard-sidebar__bottom">
-          <div className="dashboard-user">
+          <Link className="dashboard-user" to="/account">
             <span aria-hidden="true" className="dashboard-user__avatar">
               {initials}
             </span>
@@ -204,22 +192,8 @@ function DashboardPage() {
               <span className="dashboard-user__name">
                 {user?.name || "Account"}
               </span>
-              <span className="dashboard-user__email">{user?.email}</span>
             </span>
-          </div>
-          {logoutError && (
-            <p className="dashboard-sidebar__error" role="alert">
-              {logoutError}
-            </p>
-          )}
-          <button
-            className="dashboard-logout"
-            disabled={isLoggingOut}
-            onClick={handleLogout}
-            type="button"
-          >
-            {isLoggingOut ? "Signing out…" : "Sign out"}
-          </button>
+          </Link>
         </div>
       </aside>
 
@@ -227,35 +201,20 @@ function DashboardPage() {
         <header className="dashboard-topbar">
           <span className="dashboard-breadcrumb">Workspace / Dashboard</span>
           <div className="dashboard-topbar__account">
-            <span className="dashboard-topbar__user">{user?.email}</span>
-            <button
-              className="dashboard-mobile-logout"
-              disabled={isLoggingOut}
-              onClick={handleLogout}
-              type="button"
-            >
-              {isLoggingOut ? "Signing out…" : "Sign out"}
-            </button>
+            <Link className="dashboard-topbar__user" to="/account">
+              Account
+            </Link>
           </div>
         </header>
-
-        {logoutError && (
-          <p
-            className="dashboard-error dashboard-mobile-logout-error"
-            role="alert"
-          >
-            {logoutError}
-          </p>
-        )}
         <section
           aria-labelledby="dashboard-title"
           className="dashboard-welcome"
         >
           <div>
-            <p className="dashboard-eyebrow">OVERVIEW</p>
-            <h1 id="dashboard-title">Welcome back, {displayName}</h1>
+            <p className="dashboard-eyebrow">Overview</p>
+            <h1 id="dashboard-title">Your workflows</h1>
             <p className="dashboard-welcome__subtitle">
-              Manage your workflows and keep your work moving.
+              Create and organize workflows, then reopen a graph to keep editing.
             </p>
           </div>
           <button
@@ -264,7 +223,7 @@ function DashboardPage() {
             type="button"
           >
             <span aria-hidden="true" className="dashboard-button__plus">
-              +
+              <PlusGlyph />
             </span>
             Create workflow
           </button>
@@ -288,9 +247,6 @@ function DashboardPage() {
               {isLoading ? "—" : workflows.length}
             </p>
           </div>
-          <span aria-hidden="true" className="dashboard-stat__icon">
-            ▤
-          </span>
         </section>
 
         <section
@@ -323,17 +279,17 @@ function DashboardPage() {
           ) : workflows.length === 0 ? (
             <div className="dashboard-empty">
               <span aria-hidden="true" className="dashboard-empty__icon">
-                ▤
+                <WorkflowGlyph />
               </span>
               <h3>No workflows yet</h3>
-              <p>Create your first workflow to get started.</p>
+              <p>Create a workflow to start building a graph.</p>
               <button
                 className="dashboard-button dashboard-button--primary"
                 onClick={openCreateDialog}
                 type="button"
               >
                 <span aria-hidden="true" className="dashboard-button__plus">
-                  +
+                  <PlusGlyph />
                 </span>
                 Create workflow
               </button>
@@ -347,7 +303,7 @@ function DashboardPage() {
                       aria-hidden="true"
                       className="dashboard-workflow__icon"
                     >
-                      ◇
+                      <WorkflowGlyph />
                     </span>
                     <div className="dashboard-workflow__details">
                       <div className="dashboard-workflow__title-row">
@@ -355,8 +311,13 @@ function DashboardPage() {
                           {workflow.name}
                         </h3>
                         <span
+                          aria-label={workflow.active ? "Active" : "Draft"}
                           className={`dashboard-workflow__badge${workflow.active ? " dashboard-workflow__badge--active" : ""}`}
                         >
+                          <span
+                            aria-hidden="true"
+                            className="dashboard-workflow__status-dot"
+                          />
                           {workflow.active ? "Active" : "Draft"}
                         </span>
                       </div>
@@ -414,6 +375,65 @@ function DashboardPage() {
         />
       )}
     </div>
+  );
+}
+
+function DashboardGlyph() {
+  return (
+    <svg
+      aria-hidden="true"
+      fill="none"
+      height="18"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.5"
+      viewBox="0 0 24 24"
+      width="18"
+    >
+      <rect height="6" rx="1" width="6" x="4" y="4" />
+      <rect height="6" rx="1" width="6" x="14" y="4" />
+      <rect height="6" rx="1" width="6" x="4" y="14" />
+      <rect height="6" rx="1" width="6" x="14" y="14" />
+    </svg>
+  );
+}
+
+function WorkflowGlyph() {
+  return (
+    <svg
+      aria-hidden="true"
+      fill="none"
+      height="18"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.5"
+      viewBox="0 0 24 24"
+      width="18"
+    >
+      <path d="m7.5 7.5 9 3.5m-9 5.5 9-3.5" />
+      <circle cx="5" cy="6.5" r="2.5" />
+      <circle cx="5" cy="17.5" r="2.5" />
+      <circle cx="19" cy="12" r="2.5" />
+    </svg>
+  );
+}
+
+function PlusGlyph() {
+  return (
+    <svg
+      aria-hidden="true"
+      fill="none"
+      height="16"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeWidth="1.5"
+      viewBox="0 0 24 24"
+      width="16"
+    >
+      <path d="M12 5v14M5 12h14" />
+    </svg>
   );
 }
 

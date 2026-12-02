@@ -21,3 +21,30 @@ export const loginSchema = z
     password: z.string().min(1),
   })
   .strict();
+
+export const verificationEmailSchema = z
+  .object({
+    email: z.string().trim().toLowerCase().email().max(254),
+  })
+  .strict();
+
+export const verificationCodeSchema = z
+  .object({
+    code: z.string().regex(/^\d{6}$/),
+  })
+  .strict();
+
+const challengeReferenceSchema = z.string().regex(/^[\da-f]{64}$/i);
+
+export const resendLoginOtpSchema = z
+  .object({
+    challengeId: challengeReferenceSchema,
+  })
+  .strict();
+
+export const verifyLoginOtpSchema = z
+  .object({
+    challengeId: challengeReferenceSchema,
+    otp: z.string().regex(/^\d{6}$/),
+  })
+  .strict();

@@ -209,6 +209,7 @@
 }
 
 .auth-submit:focus-visible,
+.auth-login-resend:focus-visible,
 .auth-switch a:focus-visible,
 .auth-brand:focus-visible {
   outline: 3px solid rgba(53, 111, 224, 0.35);
@@ -218,6 +219,21 @@
 .auth-submit:disabled {
   cursor: wait;
   opacity: 0.76;
+}
+
+.auth-login-resend {
+  padding: 0;
+  color: var(--auth-accent-dark);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+
+.auth-login-resend:disabled {
+  color: var(--auth-muted);
+  cursor: wait;
 }
 
 .auth-loading {

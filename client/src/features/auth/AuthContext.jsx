@@ -37,14 +37,27 @@ export function AuthProvider({ children }) {
 
   async function login(credentials) {
     setInitializationError("");
-    const authenticatedUser = await authService.login(credentials);
-    setUser(authenticatedUser);
-    return authenticatedUser;
+    const result = await authService.login(credentials);
+    if (!result.otpRequired) {
+      setUser(result);
+    }
+    return result;
   }
 
   async function register(credentials) {
     setInitializationError("");
-    return authService.register(credentials);
+    const registeredUser = await authService.register(credentials);
+    setUser(registeredUser);
+    return registeredUser;
+  }
+
+  async function verifyLoginOtp(challengeId, otp) {
+    const authenticatedUser = await authService.verifyLoginOtp(
+      challengeId,
+      otp,
+    );
+    setUser(authenticatedUser);
+    return authenticatedUser;
   }
 
   async function logout() {
@@ -53,13 +66,19 @@ export function AuthProvider({ children }) {
     setUser(null);
   }
 
+  function updateUser(updatedUser) {
+    setUser(updatedUser);
+  }
+
   const value = {
     user,
     isLoading,
     initializationError,
     login,
     register,
+    verifyLoginOtp,
     logout,
+    updateUser,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
