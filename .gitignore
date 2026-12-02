@@ -2,8 +2,6 @@
 node_modules/
 
 # Environment variables
-.env
-.env.*
 !.env.example
 
 # Build output
@@ -21,7 +19,9 @@ Thumbs.db
 # AI Skills
 .github/skills
 .vault
+.vault
 AGENTS.md
 
 # Task Assignment
 workflow-automation-requirements.html
+config.bat
