@@ -7,13 +7,13 @@ function AuthField({
   name,
   onChange,
   placeholder,
-  type = 'text',
+  type = "text",
   value,
 }) {
-  const errorId = `${id}-error`
+  const errorId = `${id}-error`;
 
   return (
-    <div className={`auth-field${error ? ' auth-field--invalid' : ''}`}>
+    <div className={`auth-field${error ? " auth-field--invalid" : ""}`}>
       <label className="auth-field__label" htmlFor={id}>
         {label}
       </label>
@@ -36,7 +36,7 @@ function AuthField({
         </p>
       )}
     </div>
-  )
+  );
 }
 
-export default AuthField
+export default AuthField;

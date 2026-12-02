@@ -7,30 +7,51 @@ export async function requireAuth(req, res, next) {
   const token = req.cookies?.authToken;
 
   if (!token) {
-    return next(httpError(401, "UNAUTHENTICATED", "Authentication is required"));
+    return next(
+      httpError(401, "UNAUTHENTICATED", "Authentication is required"),
+    );
   }
 
   const secret = process.env.JWT_SECRET;
   if (!secret || Buffer.byteLength(secret) < 32) {
-    return next(httpError(500, "SERVER_MISCONFIGURED", "Authentication is not configured"));
+    return next(
+      httpError(
+        500,
+        "SERVER_MISCONFIGURED",
+        "Authentication is not configured",
+      ),
+    );
   }
 
   try {
     const payload = jwt.verify(token, secret);
     if (typeof payload !== "object" || typeof payload.sub !== "string") {
-      return next(httpError(401, "INVALID_TOKEN", "Authentication token is invalid"));
+      return next(
+        httpError(401, "INVALID_TOKEN", "Authentication token is invalid"),
+      );
     }
 
     const user = await User.findById(payload.sub);
     if (!user) {
-      return next(httpError(401, "INVALID_TOKEN", "Authentication token is invalid"));
+      return next(
+        httpError(401, "INVALID_TOKEN", "Authentication token is invalid"),
+      );
     }
 
     req.user = user;
     return next();
   } catch (error) {
-    if (error instanceof jwt.JsonWebTokenError || error instanceof jwt.TokenExpiredError) {
-      return next(httpError(401, "INVALID_TOKEN", "Authentication token is invalid or expired"));
+    if (
+      error instanceof jwt.JsonWebTokenError ||
+      error instanceof jwt.TokenExpiredError
+    ) {
+      return next(
+        httpError(
+          401,
+          "INVALID_TOKEN",
+          "Authentication token is invalid or expired",
+        ),
+      );
     }
     return next(error);
   }

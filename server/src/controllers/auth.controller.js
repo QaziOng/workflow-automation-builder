@@ -10,7 +10,11 @@ const tokenLifetimeSeconds = 60 * 60;
 function getJwtSecret() {
   const secret = process.env.JWT_SECRET;
   if (!secret || Buffer.byteLength(secret) < 32) {
-    throw httpError(500, "SERVER_MISCONFIGURED", "Authentication is not configured");
+    throw httpError(
+      500,
+      "SERVER_MISCONFIGURED",
+      "Authentication is not configured",
+    );
   }
   return secret;
 }

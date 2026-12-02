@@ -24,7 +24,9 @@ export async function createWorkflow(req, res) {
 }
 
 export async function listWorkflows(req, res) {
-  const workflows = await Workflow.find({ ownerId: req.user._id }).sort({ updatedAt: -1 });
+  const workflows = await Workflow.find({ ownerId: req.user._id }).sort({
+    updatedAt: -1,
+  });
   return res.status(200).json({ data: workflows });
 }
 

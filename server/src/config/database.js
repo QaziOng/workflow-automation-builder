@@ -12,7 +12,9 @@ export async function connectDB() {
       serverSelectionTimeoutMS: 5000,
     });
   } catch {
-    throw new Error("Unable to connect to MongoDB. Check MONGODB_URI and database availability.");
+    throw new Error(
+      "Unable to connect to MongoDB. Check MONGODB_URI and database availability.",
+    );
   }
 
   console.log("MongoDB connected successfully");

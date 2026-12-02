@@ -20,13 +20,18 @@ export function errorHandler(error, req, res, next) {
 
   if (error.code === 11000) {
     return res.status(409).json({
-      error: { code: "CONFLICT", message: "A resource with that value already exists" },
+      error: {
+        code: "CONFLICT",
+        message: "A resource with that value already exists",
+      },
     });
   }
 
   const statusCode = Number.isInteger(error.statusCode)
     ? error.statusCode
-    : Number.isInteger(error.status) && error.status >= 400 && error.status < 500
+    : Number.isInteger(error.status) &&
+        error.status >= 400 &&
+        error.status < 500
       ? error.status
       : 500;
   const message = statusCode >= 500 ? "Internal server error" : error.message;
@@ -37,7 +42,10 @@ export function errorHandler(error, req, res, next) {
 
   return res.status(statusCode).json({
     error: {
-      code: statusCode >= 500 ? "INTERNAL_SERVER_ERROR" : error.code || "REQUEST_ERROR",
+      code:
+        statusCode >= 500
+          ? "INTERNAL_SERVER_ERROR"
+          : error.code || "REQUEST_ERROR",
       message,
     },
   });

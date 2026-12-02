@@ -1,4 +1,4 @@
-@import '@xyflow/react/dist/style.css';
+@import "@xyflow/react/dist/style.css";
 
 .workflow-editor {
   display: flex;
@@ -177,7 +177,9 @@
   cursor: grab;
   font: inherit;
   text-align: left;
-  transition: background 120ms ease, border-color 120ms ease;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
 }
 
 .workflow-editor__palette-item:hover {
@@ -295,7 +297,9 @@
   border-top: 3px solid #8da9d6;
   border-radius: 10px;
   box-shadow: 0 5px 16px rgba(37, 58, 86, 0.09);
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
 }
 
 .workflow-node.is-trigger {
@@ -312,7 +316,9 @@
 
 .workflow-node.is-selected {
   border-color: #5584dc;
-  box-shadow: 0 0 0 3px rgba(53, 111, 224, 0.14), 0 7px 18px rgba(37, 58, 86, 0.1);
+  box-shadow:
+    0 0 0 3px rgba(53, 111, 224, 0.14),
+    0 7px 18px rgba(37, 58, 86, 0.1);
 }
 
 .workflow-node__content {

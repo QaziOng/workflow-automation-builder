@@ -30,7 +30,12 @@ const createAuthLimiter = () =>
 const registrationLimiter = createAuthLimiter();
 const loginLimiter = createAuthLimiter();
 
-router.post("/register", registrationLimiter, validateBody(registerSchema), register);
+router.post(
+  "/register",
+  registrationLimiter,
+  validateBody(registerSchema),
+  register,
+);
 router.post("/login", loginLimiter, validateBody(loginSchema), login);
 router.post("/logout", logout);
 router.get("/me", requireAuth, getCurrentUser);

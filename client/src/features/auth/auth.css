@@ -11,7 +11,11 @@
   padding: 26px clamp(20px, 5vw, 72px) 18px;
   color: var(--auth-ink);
   background:
-    radial-gradient(ellipse at 50% 35%, rgba(223, 236, 255, 0.7), transparent 55%),
+    radial-gradient(
+      ellipse at 50% 35%,
+      rgba(223, 236, 255, 0.7),
+      transparent 55%
+    ),
     #f7f9fc;
   text-align: left;
 }
@@ -127,7 +131,9 @@
   border-radius: 8px;
   outline: none;
   font-size: 14px;
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
 }
 
 .auth-field input::placeholder {
@@ -192,7 +198,9 @@
   cursor: pointer;
   font-size: 14px;
   font-weight: 650;
-  transition: background-color 120ms ease, box-shadow 120ms ease;
+  transition:
+    background-color 120ms ease,
+    box-shadow 120ms ease;
 }
 
 .auth-submit:hover:not(:disabled) {

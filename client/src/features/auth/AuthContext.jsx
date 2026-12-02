@@ -1,56 +1,56 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState } from "react";
 
-import * as authService from '../../services/authService.js'
-import AuthContext from './auth-context.js'
+import * as authService from "../../services/authService.js";
+import AuthContext from "./auth-context.js";
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null)
-  const [isLoading, setIsLoading] = useState(true)
-  const [initializationError, setInitializationError] = useState('')
+  const [user, setUser] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [initializationError, setInitializationError] = useState("");
 
   useEffect(() => {
-    let isMounted = true
+    let isMounted = true;
 
     async function restoreUser() {
       try {
-        const currentUser = await authService.getCurrentUser()
+        const currentUser = await authService.getCurrentUser();
         if (isMounted) {
-          setUser(currentUser)
+          setUser(currentUser);
         }
       } catch (error) {
         if (isMounted && error.status !== 401) {
-          setInitializationError(error.message)
+          setInitializationError(error.message);
         }
       } finally {
         if (isMounted) {
-          setIsLoading(false)
+          setIsLoading(false);
         }
       }
     }
 
-    restoreUser()
+    restoreUser();
 
     return () => {
-      isMounted = false
-    }
-  }, [])
+      isMounted = false;
+    };
+  }, []);
 
   async function login(credentials) {
-    setInitializationError('')
-    const authenticatedUser = await authService.login(credentials)
-    setUser(authenticatedUser)
-    return authenticatedUser
+    setInitializationError("");
+    const authenticatedUser = await authService.login(credentials);
+    setUser(authenticatedUser);
+    return authenticatedUser;
   }
 
   async function register(credentials) {
-    setInitializationError('')
-    return authService.register(credentials)
+    setInitializationError("");
+    return authService.register(credentials);
   }
 
   async function logout() {
-    setInitializationError('')
-    await authService.logout()
-    setUser(null)
+    setInitializationError("");
+    await authService.logout();
+    setUser(null);
   }
 
   const value = {
@@ -60,7 +60,7 @@ export function AuthProvider({ children }) {
     login,
     register,
     logout,
-  }
+  };
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

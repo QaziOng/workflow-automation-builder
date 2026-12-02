@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState } from "react";
 
 function WorkflowDialog({
   workflow,
@@ -8,13 +8,13 @@ function WorkflowDialog({
   onClose,
   onSubmit,
 }) {
-  const [name, setName] = useState(workflow?.name || 'Untitled workflow')
-  const [description, setDescription] = useState(workflow?.description || '')
-  const isEditing = Boolean(workflow)
+  const [name, setName] = useState(workflow?.name || "Untitled workflow");
+  const [description, setDescription] = useState(workflow?.description || "");
+  const isEditing = Boolean(workflow);
 
   function handleSubmit(event) {
-    event.preventDefault()
-    onSubmit({ name: name.trim(), description: description.trim() })
+    event.preventDefault();
+    onSubmit({ name: name.trim(), description: description.trim() });
   }
 
   return (
@@ -28,10 +28,10 @@ function WorkflowDialog({
         <div className="dashboard-dialog__header">
           <div>
             <p className="dashboard-eyebrow">
-              {isEditing ? 'WORKFLOW DETAILS' : 'NEW WORKFLOW'}
+              {isEditing ? "WORKFLOW DETAILS" : "NEW WORKFLOW"}
             </p>
             <h2 id="workflow-dialog-title">
-              {isEditing ? 'Edit workflow' : 'Create a workflow'}
+              {isEditing ? "Edit workflow" : "Create a workflow"}
             </h2>
           </div>
           <button
@@ -53,22 +53,27 @@ function WorkflowDialog({
               id="workflow-name"
               maxLength={120}
               onChange={(event) => {
-                setName(event.target.value)
-                onChange()
+                setName(event.target.value);
+                onChange();
               }}
               required
               value={name}
             />
           </label>
 
-          <label className="dashboard-form-field" htmlFor="workflow-description">
-            <span>Description <span className="dashboard-optional">(optional)</span></span>
+          <label
+            className="dashboard-form-field"
+            htmlFor="workflow-description"
+          >
+            <span>
+              Description <span className="dashboard-optional">(optional)</span>
+            </span>
             <textarea
               id="workflow-description"
               maxLength={2000}
               onChange={(event) => {
-                setDescription(event.target.value)
-                onChange()
+                setDescription(event.target.value);
+                onChange();
               }}
               rows={4}
               value={description}
@@ -95,13 +100,17 @@ function WorkflowDialog({
               disabled={isSaving}
               type="submit"
             >
-              {isSaving ? 'Saving…' : isEditing ? 'Save changes' : 'Create workflow'}
+              {isSaving
+                ? "Saving…"
+                : isEditing
+                  ? "Save changes"
+                  : "Create workflow"}
             </button>
           </div>
         </form>
       </section>
     </div>
-  )
+  );
 }
 
-export default WorkflowDialog
+export default WorkflowDialog;

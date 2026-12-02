@@ -1,7 +1,7 @@
-import AuthPage from '../../features/auth/components/AuthPage.jsx'
+import AuthPage from "../../features/auth/components/AuthPage.jsx";
 
 function LoginPage() {
-  return <AuthPage mode="login" />
+  return <AuthPage mode="login" />;
 }
 
-export default LoginPage
+export default LoginPage;

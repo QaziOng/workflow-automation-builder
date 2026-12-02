@@ -13,7 +13,8 @@ import Workflow from "../src/models/workflow.model.js";
 
 const clientOrigin = process.env.CLIENT_ORIGIN || "http://localhost:5173";
 const testMongoUri =
-  process.env.MONGODB_TEST_URI || "mongodb://127.0.0.1:27017/workflow_automation_test";
+  process.env.MONGODB_TEST_URI ||
+  "mongodb://127.0.0.1:27017/workflow_automation_test";
 
 process.env.JWT_SECRET = randomBytes(32).toString("hex");
 process.env.NODE_ENV = "test";
@@ -48,7 +49,8 @@ async function register(email, name = "Test User") {
 }
 
 async function login(email, password = testPassword) {
-  return request.agent(app)
+  return request
+    .agent(app)
     .post("/api/auth/login")
     .set("Origin", clientOrigin)
     .send({ email, password });
@@ -61,7 +63,9 @@ test("registers a user without returning or selecting the password hash", async 
   assert.equal(response.body.data.email, "user@example.com");
   assert.equal(Object.hasOwn(response.body.data, "passwordHash"), false);
 
-  const storedUser = await User.findOne({ email: "user@example.com" }).select("+passwordHash");
+  const storedUser = await User.findOne({ email: "user@example.com" }).select(
+    "+passwordHash",
+  );
   assert.ok(storedUser.passwordHash);
   assert.equal(Object.hasOwn(storedUser.toJSON(), "passwordHash"), false);
 });
@@ -130,9 +134,14 @@ test("allows authenticated access and clears the cookie on logout", async () => 
   assert.equal(meResponse.status, 200);
   assert.equal(meResponse.body.data.email, "authenticated@example.com");
 
-  const logoutResponse = await agent.post("/api/auth/logout").set("Origin", clientOrigin);
+  const logoutResponse = await agent
+    .post("/api/auth/logout")
+    .set("Origin", clientOrigin);
   assert.equal(logoutResponse.status, 200);
-  assert.match(logoutResponse.headers["set-cookie"][0], /Expires=Thu, 01 Jan 1970/i);
+  assert.match(
+    logoutResponse.headers["set-cookie"][0],
+    /Expires=Thu, 01 Jan 1970/i,
+  );
 });
 
 test("creates and lists only owned workflows and hides another user's workflow", async () => {
@@ -167,10 +176,14 @@ test("creates and lists only owned workflows and hides another user's workflow",
   assert.equal(ownerList.status, 200);
   assert.equal(ownerList.body.data.length, 1);
 
-  const ownerCanRead = await owner.get(`/api/workflows/${createResponse.body.data._id}`);
+  const ownerCanRead = await owner.get(
+    `/api/workflows/${createResponse.body.data._id}`,
+  );
   assert.equal(ownerCanRead.status, 200);
 
-  const otherCannotRead = await other.get(`/api/workflows/${createResponse.body.data._id}`);
+  const otherCannotRead = await other.get(
+    `/api/workflows/${createResponse.body.data._id}`,
+  );
   assert.equal(otherCannotRead.status, 404);
 });
 
@@ -262,6 +275,8 @@ test("updates and deletes workflows only for their owner", async () => {
     .set("Origin", clientOrigin);
   assert.equal(deleteResponse.status, 204);
 
-  const ownerCannotReadDeleted = await owner.get(`/api/workflows/${workflowId}`);
+  const ownerCannotReadDeleted = await owner.get(
+    `/api/workflows/${workflowId}`,
+  );
   assert.equal(ownerCannotReadDeleted.status, 404);
 });

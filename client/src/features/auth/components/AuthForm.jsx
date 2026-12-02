@@ -1,64 +1,64 @@
-import { useState } from 'react'
+import { useState } from "react";
 
-import AuthField from './AuthField.jsx'
+import AuthField from "./AuthField.jsx";
 
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function AuthForm({ mode, onSubmit, isLoading = false, errorMessage = '' }) {
-  const isRegister = mode === 'register'
+function AuthForm({ mode, onSubmit, isLoading = false, errorMessage = "" }) {
+  const isRegister = mode === "register";
   const [values, setValues] = useState({
-    name: '',
-    email: '',
-    password: '',
-    confirmPassword: '',
-  })
-  const [errors, setErrors] = useState({})
-  const [submissionError, setSubmissionError] = useState('')
+    name: "",
+    email: "",
+    password: "",
+    confirmPassword: "",
+  });
+  const [errors, setErrors] = useState({});
+  const [submissionError, setSubmissionError] = useState("");
 
   function handleChange(event) {
-    const { name, value } = event.target
-    setValues((currentValues) => ({ ...currentValues, [name]: value }))
-    setErrors((currentErrors) => ({ ...currentErrors, [name]: '' }))
-    setSubmissionError('')
+    const { name, value } = event.target;
+    setValues((currentValues) => ({ ...currentValues, [name]: value }));
+    setErrors((currentErrors) => ({ ...currentErrors, [name]: "" }));
+    setSubmissionError("");
   }
 
   function validateForm() {
-    const nextErrors = {}
+    const nextErrors = {};
 
     if (isRegister && !values.name.trim()) {
-      nextErrors.name = 'Enter your name.'
+      nextErrors.name = "Enter your name.";
     } else if (isRegister && values.name.trim().length > 100) {
-      nextErrors.name = 'Name must be 100 characters or fewer.'
+      nextErrors.name = "Name must be 100 characters or fewer.";
     }
 
     if (!emailPattern.test(values.email.trim())) {
-      nextErrors.email = 'Enter a valid email address.'
+      nextErrors.email = "Enter a valid email address.";
     } else if (values.email.trim().length > 254) {
-      nextErrors.email = 'Email must be 254 characters or fewer.'
+      nextErrors.email = "Email must be 254 characters or fewer.";
     }
 
     if (values.password.length < 8) {
-      nextErrors.password = 'Password must be at least 8 characters.'
+      nextErrors.password = "Password must be at least 8 characters.";
     } else if (new TextEncoder().encode(values.password).length > 72) {
-      nextErrors.password = 'Password must be no more than 72 bytes.'
+      nextErrors.password = "Password must be no more than 72 bytes.";
     }
 
     if (isRegister && values.confirmPassword !== values.password) {
-      nextErrors.confirmPassword = 'Passwords do not match.'
+      nextErrors.confirmPassword = "Passwords do not match.";
     }
 
-    return nextErrors
+    return nextErrors;
   }
 
   async function handleSubmit(event) {
-    event.preventDefault()
-    setSubmissionError('')
+    event.preventDefault();
+    setSubmissionError("");
 
-    const nextErrors = validateForm()
-    setErrors(nextErrors)
+    const nextErrors = validateForm();
+    setErrors(nextErrors);
 
     if (Object.keys(nextErrors).length > 0) {
-      return
+      return;
     }
 
     const credentials = isRegister
@@ -70,30 +70,35 @@ function AuthForm({ mode, onSubmit, isLoading = false, errorMessage = '' }) {
       : {
           email: values.email.trim(),
           password: values.password,
-        }
+        };
 
     try {
-      await onSubmit(credentials)
+      await onSubmit(credentials);
     } catch (error) {
       const allowedFields = isRegister
-        ? ['name', 'email', 'password']
-        : ['email', 'password']
+        ? ["name", "email", "password"]
+        : ["email", "password"];
       const fieldErrors = Object.fromEntries(
         (error.details || [])
           .filter(({ path }) => allowedFields.includes(path))
           .map(({ path, message }) => [path, message]),
-      )
+      );
 
       if (Object.keys(fieldErrors).length > 0) {
-        setErrors((currentErrors) => ({ ...currentErrors, ...fieldErrors }))
+        setErrors((currentErrors) => ({ ...currentErrors, ...fieldErrors }));
       } else {
-        setSubmissionError(error.message || 'Unable to complete the request.')
+        setSubmissionError(error.message || "Unable to complete the request.");
       }
     }
   }
 
   return (
-    <form className="auth-form" onSubmit={handleSubmit} noValidate aria-busy={isLoading}>
+    <form
+      className="auth-form"
+      onSubmit={handleSubmit}
+      noValidate
+      aria-busy={isLoading}
+    >
       {isRegister && (
         <AuthField
           autoComplete="name"
@@ -122,14 +127,16 @@ function AuthForm({ mode, onSubmit, isLoading = false, errorMessage = '' }) {
       />
 
       <AuthField
-        autoComplete={isRegister ? 'new-password' : 'current-password'}
+        autoComplete={isRegister ? "new-password" : "current-password"}
         disabled={isLoading}
         error={errors.password}
         id="password"
         label="Password"
         name="password"
         onChange={handleChange}
-        placeholder={isRegister ? 'At least 8 characters' : 'Enter your password'}
+        placeholder={
+          isRegister ? "At least 8 characters" : "Enter your password"
+        }
         type="password"
         value={values.password}
       />
@@ -158,13 +165,13 @@ function AuthForm({ mode, onSubmit, isLoading = false, errorMessage = '' }) {
       <button className="auth-submit" type="submit" disabled={isLoading}>
         {isLoading && <span className="auth-spinner" aria-hidden="true" />}
         {isLoading
-          ? 'Please wait...'
+          ? "Please wait..."
           : isRegister
-            ? 'Create account'
-            : 'Sign in'}
+            ? "Create account"
+            : "Sign in"}
       </button>
     </form>
-  )
+  );
 }
 
-export default AuthForm
+export default AuthForm;

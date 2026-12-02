@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef } from "react";
 import {
   Background,
   Controls,
@@ -8,13 +8,13 @@ import {
   Position,
   ReactFlow,
   useReactFlow,
-} from '@xyflow/react'
+} from "@xyflow/react";
 
 const nodeTypes = {
   trigger: TriggerNode,
   action: ActionNode,
   condition: ConditionNode,
-}
+};
 
 function WorkflowCanvas({
   nodes,
@@ -27,41 +27,41 @@ function WorkflowCanvas({
   canConnect,
   isReady,
 }) {
-  const { fitView, screenToFlowPosition } = useReactFlow()
-  const hasFitted = useRef(false)
+  const { fitView, screenToFlowPosition } = useReactFlow();
+  const hasFitted = useRef(false);
 
   useEffect(() => {
     if (isReady && !hasFitted.current) {
-      hasFitted.current = true
-      fitView({ padding: 0.2 })
+      hasFitted.current = true;
+      fitView({ padding: 0.2 });
     }
-  }, [fitView, isReady])
+  }, [fitView, isReady]);
 
   function handleDrop(event) {
-    event.preventDefault()
-    const type = event.dataTransfer.getData('application/reactflow')
+    event.preventDefault();
+    const type = event.dataTransfer.getData("application/reactflow");
     if (!nodeTypes[type]) {
-      return
+      return;
     }
 
     onAddNode(
       type,
       screenToFlowPosition({ x: event.clientX, y: event.clientY }),
-    )
+    );
   }
 
   return (
     <div
       className="workflow-canvas"
       onDragOver={(event) => {
-        event.preventDefault()
-        event.dataTransfer.dropEffect = 'move'
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
       }}
       onDrop={handleDrop}
     >
       <ReactFlow
         defaultEdgeOptions={{
-          type: 'smoothstep',
+          type: "smoothstep",
           markerEnd: { type: MarkerType.ArrowClosed },
         }}
         edges={edges}
@@ -85,40 +85,46 @@ function WorkflowCanvas({
         <MiniMap
           maskColor="rgba(238, 243, 249, 0.72)"
           nodeColor={(node) => {
-            if (node.type === 'trigger') return '#78a5f1'
-            if (node.type === 'condition') return '#a68be8'
-            return '#65b995'
+            if (node.type === "trigger") return "#78a5f1";
+            if (node.type === "condition") return "#a68be8";
+            return "#65b995";
           }}
           position="bottom-right"
         />
       </ReactFlow>
     </div>
-  )
+  );
 }
 
 function TriggerNode(props) {
-  return <NodeCard {...props} kind="trigger" title="TRIGGER" />
+  return <NodeCard {...props} kind="trigger" title="TRIGGER" />;
 }
 
 function ActionNode(props) {
-  return <NodeCard {...props} kind="action" title="ACTION" />
+  return <NodeCard {...props} kind="action" title="ACTION" />;
 }
 
 function ConditionNode(props) {
-  return <NodeCard {...props} kind="condition" title="CONDITION" />
+  return <NodeCard {...props} kind="condition" title="CONDITION" />;
 }
 
 function NodeCard({ data, selected, kind, title }) {
-  const config = data.config || {}
+  const config = data.config || {};
 
   return (
-    <div className={`workflow-node is-${kind}${selected ? ' is-selected' : ''}`}>
-      {kind !== 'trigger' && (
-        <Handle className="workflow-node__handle" position={Position.Top} type="target" />
+    <div
+      className={`workflow-node is-${kind}${selected ? " is-selected" : ""}`}
+    >
+      {kind !== "trigger" && (
+        <Handle
+          className="workflow-node__handle"
+          position={Position.Top}
+          type="target"
+        />
       )}
       <div className="workflow-node__content">
         <span className={`workflow-node__icon is-${kind}`}>
-          {kind === 'trigger' ? '⚡' : kind === 'condition' ? '◇' : '↗'}
+          {kind === "trigger" ? "⚡" : kind === "condition" ? "◇" : "↗"}
         </span>
         <span className="workflow-node__text">
           <small>{title}</small>
@@ -126,7 +132,7 @@ function NodeCard({ data, selected, kind, title }) {
           <span>{nodeSummary(kind, config)}</span>
         </span>
       </div>
-      {kind === 'condition' ? (
+      {kind === "condition" ? (
         <div className="workflow-node__branches">
           <span className="workflow-node__branch-label is-true">True</span>
           <Handle
@@ -152,17 +158,19 @@ function NodeCard({ data, selected, kind, title }) {
         />
       )}
     </div>
-  )
+  );
 }
 
 function nodeSummary(kind, config) {
-  if (kind === 'trigger') {
-    return `${config.triggerType || 'manual'} trigger`
+  if (kind === "trigger") {
+    return `${config.triggerType || "manual"} trigger`;
   }
-  if (kind === 'condition') {
-    return config.field ? `${config.field} ${config.operator || 'equals'}` : 'Set a condition'
+  if (kind === "condition") {
+    return config.field
+      ? `${config.field} ${config.operator || "equals"}`
+      : "Set a condition";
   }
-  return config.actionType || 'action'
+  return config.actionType || "action";
 }
 
-export default WorkflowCanvas
+export default WorkflowCanvas;
