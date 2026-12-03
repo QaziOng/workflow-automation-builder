@@ -1,5 +1,11 @@
+import { createHash, randomBytes } from "node:crypto";
+
 import Workflow from "../models/workflow.model.js";
+import Execution from "../models/execution.model.js";
+import { executeWorkflow } from "../services/execution.service.js";
 import { httpError } from "../utils/http-error.js";
+
+const validWebhookTokenHash = /^[a-f\d]{64}(?![\s\S])/i;
 
 function validateWorkflowId(id) {
   if (!/^[a-f\d]{24}$/i.test(id)) {
@@ -74,4 +80,114 @@ export async function deleteWorkflow(req, res) {
   }
 
   return res.status(204).end();
+}
+
+export async function setWorkflowActivation(req, res) {
+  validateWorkflowId(req.params.id);
+  const { active } = req.validatedBody;
+  const ownerFilter = { _id: req.params.id, ownerId: req.user._id };
+  const filter = active
+    ? { ...ownerFilter, webhookTokenHash: validWebhookTokenHash }
+    : ownerFilter;
+
+  const workflow = await Workflow.findOneAndUpdate(
+    filter,
+    { $set: { active } },
+    { returnDocument: "after", runValidators: true },
+  );
+  if (!workflow) {
+    if (active && (await Workflow.exists(ownerFilter))) {
+      throw httpError(
+        409,
+        "WEBHOOK_CREDENTIAL_REQUIRED",
+        "Generate a webhook credential before activating this workflow",
+      );
+    }
+    throw workflowNotFound();
+  }
+
+  return res.status(200).json({ data: workflow });
+}
+
+export async function createOrRotateWebhookCredential(req, res) {
+  validateWorkflowId(req.params.id);
+
+  const credential = randomBytes(32).toString("base64url");
+  const webhookTokenHash = createHash("sha256")
+    .update(credential)
+    .digest("hex");
+  const workflow = await Workflow.findOneAndUpdate(
+    { _id: req.params.id, ownerId: req.user._id },
+    { $set: { webhookTokenHash } },
+    { returnDocument: "after", runValidators: true },
+  );
+
+  if (!workflow) {
+    throw workflowNotFound();
+  }
+
+  return res.status(200).json({ data: { credential } });
+}
+
+export async function revokeWebhookCredential(req, res) {
+  validateWorkflowId(req.params.id);
+
+  const workflow = await Workflow.findOneAndUpdate(
+    { _id: req.params.id, ownerId: req.user._id },
+    {
+      $set: { active: false },
+      $unset: { webhookTokenHash: 1 },
+    },
+    { returnDocument: "after", runValidators: true },
+  );
+  if (!workflow) {
+    throw workflowNotFound();
+  }
+
+  return res.status(204).end();
+}
+
+export async function executeWorkflowManually(req, res) {
+  validateWorkflowId(req.params.id);
+
+  const workflow = await Workflow.findOne({
+    _id: req.params.id,
+    ownerId: req.user._id,
+  });
+  if (!workflow) {
+    throw workflowNotFound();
+  }
+
+  const execution = new Execution({
+    workflowId: workflow._id,
+    ownerId: req.user._id,
+    triggerType: "manual",
+    snapshot: {
+      name: workflow.name,
+      nodes: workflow.nodes,
+      edges: workflow.edges,
+    },
+  });
+  const { warnings } = await executeWorkflow({
+    workflow,
+    execution,
+    triggerInput: req.validatedBody,
+    triggerType: "manual",
+  });
+
+  return res.status(200).json({
+    data: {
+      executionId: execution._id,
+      workflowId: execution.workflowId,
+      triggerType: execution.triggerType,
+      status: execution.status,
+      result: execution.result,
+      error: execution.error,
+      nodeLogs: execution.nodeLogs,
+      startedAt: execution.startedAt,
+      completedAt: execution.completedAt,
+      durationMs: execution.durationMs,
+      warnings,
+    },
+  });
 }

@@ -23,6 +23,10 @@ const workflowSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    webhookTokenHash: {
+      type: String,
+      select: false,
+    },
     nodes: {
       type: [mongoose.Schema.Types.Mixed],
       default: [],
@@ -32,7 +36,20 @@ const workflowSchema = new mongoose.Schema(
       default: [],
     },
   },
-  { timestamps: true },
+  {
+    timestamps: true,
+    toJSON: {
+      transform(_document, result) {
+        delete result.webhookTokenHash;
+        return result;
+      },
+    },
+  },
+);
+
+workflowSchema.index(
+  { webhookTokenHash: 1 },
+  { name: "unique_webhook_token_hash", unique: true, sparse: true },
 );
 
 const Workflow = mongoose.model("Workflow", workflowSchema);

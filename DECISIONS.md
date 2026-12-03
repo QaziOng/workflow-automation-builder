@@ -114,7 +114,7 @@ The editor supports workflow construction and persistence, not execution. Trigge
 - Confirmation atomically consumes the challenge before updating the user email and verification status. The backend rechecks email availability during confirmation.
 - Nodemailer sends plaintext and HTML verification emails through Gmail SMTP. Missing SMTP credentials do not prevent server startup.
 
-## Day 3 scope — Authentication security and account verification
+## Additional milestone — Authentication security and account verification
 
 Day 3 adds email ownership and stronger login verification without changing the workflow execution scope.
 
@@ -152,3 +152,98 @@ The following functionality remains outside the completed Day 1 and Day 2 scope:
 - Execution cancellation, retries, and recovery.
 
 These features will be introduced in subsequent development milestones without prematurely complicating the current authentication, persistence, and editor foundations.
+
+## Day 3 scope — Workflow execution architecture
+
+Day 3 adds synchronous manual and webhook workflow execution, a generic execution engine, and execution history. This remains a modular monolith using the existing React, Express, MongoDB, Mongoose, and React Flow architecture.
+
+### Execution engine and triggers
+
+- A generic workflow execution engine traverses and executes the workflow graph using this shared execution context to pass trigger input and node outputs between nodes:
+
+  ```js
+  {
+    trigger: {
+      type: "manual", // or "webhook"
+      payload: {}
+    },
+    nodes: {}
+  }
+  ```
+
+  `trigger.type` identifies the initiating trigger. `trigger.payload` contains input received from the manual request or webhook. `nodes` stores outputs produced by previously executed nodes, indexed by node ID.
+- Field paths use the shared context, for example `trigger.payload.customer.email`. Condition evaluation and future action handlers must resolve values against this context rather than inventing separate data-access conventions.
+- Trigger initiation is separate from workflow execution. Manual and Webhook triggers provide trigger type and input to the same generic engine; they must not implement separate execution paths.
+- Action behavior is provided by a modular handler registry so action types can be added without embedding each action's implementation in the engine.
+- Every workflow must contain exactly one Trigger node to be executable. Manual and Webhook are supported in this milestone. Schedule remains available with its existing frontend configuration, but Schedule-triggered workflows cannot execute yet.
+- Schedule execution is deferred. Do not add cron jobs, `node-cron`, scheduling services, recurring execution, queues, Redis, message brokers, or distributed workers.
+- Execution statuses are `Running`, `Success`, and `Failed`. Execution is synchronous and has a shared engine-wide wall-clock deadline, configurable with `WORKFLOW_EXECUTION_TIMEOUT_MS` (default 30 seconds), in addition to node and storage limits.
+
+### Graph traversal and validation
+
+- Execute only nodes reachable from the selected trigger. Pass execution context between nodes, and resolve condition field paths against that context.
+- Reject malformed edges, missing node references, cycles, and ambiguous or invalid trigger configurations. Validate condition branch handles against the React Flow `true` and `false` handles.
+- Unreachable nodes are reported as warnings and do not by themselves invalidate an otherwise valid workflow.
+- A condition's result selects its corresponding True or False branch.
+- If an action or condition handler fails, stop execution immediately, record the failed node and error, preserve outputs from earlier successful nodes, mark remaining applicable nodes as skipped, and mark the execution `Failed`. Execution must not silently continue after a failure.
+
+### Action handlers and conditions
+
+Implement the existing action types through registered handlers:
+
+- **Email:** configuration includes recipient, subject, and body. Reuse existing email infrastructure where appropriate, without coupling workflow email delivery to OTP-specific logic.
+- **API Request:** configuration includes URL, method, headers, and body. Restrict protocols to HTTP and HTTPS and apply strict SSRF protections, including blocking localhost, private, and link-local addresses.
+- **Delay:** configuration includes duration and unit. Delay is awaited synchronously and subject to a strict maximum duration; it does not use a background scheduler.
+
+Condition evaluation supports the existing `equals`, `notEquals`, `contains`, `greaterThan`, `lessThan`, and `exists` operators. Evaluation handles appropriate value types and resolves field paths against the shared execution context.
+
+### Manual execution API
+
+`POST /api/workflows/:id/execute` starts a manual execution. It uses existing JWT cookie authentication, validates optional JSON input, verifies workflow ownership, creates an execution record, invokes the generic execution engine, persists results and errors, and returns the final execution summary.
+
+### Webhook integration
+
+- `POST /api/webhooks/:workflowId` accepts JSON webhook requests. Authenticate exclusively with `Authorization: Bearer <credential>`; never put the credential in the URL or query string. Tokens are cryptographically random opaque values; only SHA-256 token hashes are stored.
+- Hash the supplied credential and compare it with the workflow hash using constant-time comparison. Accept only workflows that are active and whose stored token hash matches; return the same `404 WEBHOOK_NOT_FOUND` response for missing/malformed credentials, mismatches, and unknown or inactive workflows.
+- Require a valid webhook trigger graph and an object JSON payload, limited to 1 MB. Pass the JSON object as `trigger.payload` to the same execution service used for manual runs; do not create an alternate execution path.
+- Apply a per-IP rate limit before authentication and execution; the initial in-memory limiter allows 60 requests per 15 minutes in production. Use a shared limiter store for multiple server instances.
+- Return `200` with the persisted execution summary for both `Success` and `Failed` outcomes. Invalid JSON returns `400`, unsupported content type `415`, oversized input `413`, invalid webhook configuration `400`, and unexpected errors `500`.
+- Never log the `Authorization` header. Serve webhook requests over HTTPS in production.
+- Deactivation and revocation prevent new webhook runs; they do not cancel runs already accepted.
+- The receiver executes synchronously and shares `WORKFLOW_EXECUTION_TIMEOUT_MS` (default 30 seconds) with manual runs.
+- Authenticated workflow owners can create or regenerate a webhook with `POST /api/workflows/:id/webhook` and revoke it with `DELETE /api/workflows/:id/webhook`.
+- Regeneration invalidates the previous token. The raw credential is returned only in the create/regenerate response and is never included in ordinary workflow responses.
+- `PATCH /api/workflows/:id/activation` accepts `{ "active": true }` or `{ "active": false }`. Workflows are inactive by default, activation requires a configured webhook credential, and revocation deactivates the workflow.
+- Subsequent retrieval responses must not expose sensitive secrets.
+- HMAC signature verification is deferred.
+
+### Execution history and snapshots
+
+- Store each run in a separate Mongoose `Execution` model with workflow and owner references, trigger type, execution status, input, result, error details, node-level logs and outputs, start and completion timestamps, duration, and a workflow graph snapshot.
+- Snapshot the relevant nodes, edges, and configurations when execution begins. History must remain understandable after the workflow is edited or deleted.
+- Execution history survives workflow deletion. Use owner-scoped indexes and paginated listing, and enforce ownership for every authenticated history endpoint.
+- Redact sensitive values and bound stored payloads and outputs. Record failed-node details and skipped-node status in the execution logs.
+
+### Execution and webhook API endpoints
+
+The implemented workflow endpoints and planned history endpoints are:
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/workflows/:id/execute` | Start a manual execution |
+| `POST` | `/api/webhooks/:workflowId` | Synchronously execute an active webhook workflow using an Authorization bearer credential |
+| `POST` | `/api/workflows/:id/webhook` | Create or regenerate a webhook |
+| `DELETE` | `/api/workflows/:id/webhook` | Revoke a webhook |
+| `GET` | `/api/workflows/:id/executions` | List a workflow's executions with pagination |
+| `GET` | `/api/executions/:executionId` | Retrieve execution details |
+| `GET` | `/api/executions/:executionId/logs` | Retrieve node-level execution logs |
+
+All authenticated endpoints enforce workflow or execution ownership. The webhook endpoint authenticates using its opaque bearer token and does not disclose workflow ownership.
+
+Before production deployment, explicitly ensure the unique sparse `webhookTokenHash` index exists. Check for duplicate hashes and conflicting explicit null values before creating the index.
+
+### Frontend
+
+- Preserve the existing React Flow editor and frontend/backend separation.
+- Continue using Tailwind CSS utility classes for frontend styling.
+- Add manual execution controls, webhook configuration and management UI, and execution history and detail views.

@@ -1,6 +1,6 @@
 # Dynamic Workflow Automation Builder
 
-Dynamic Workflow Automation Builder is a web application for creating and visually editing workflow graphs. Users can register, sign in, manage their own workflows, add and configure trigger, action, and condition nodes, connect them, and save and reopen the graph. The graph is currently design data only: workflow nodes do not execute.
+Dynamic Workflow Automation Builder is a web application for creating and visually editing workflow graphs. Users can register, sign in, manage their own workflows, add and configure trigger, action, and condition nodes, connect them, and save and reopen the graph. The backend synchronously executes reachable nodes for manual runs and authenticated webhook triggers.
 
 ## Technology Stack
 
@@ -65,6 +65,7 @@ Edit `server/.env` and set `MONGODB_URI` to your MongoDB connection string and `
 | `JWT_SECRET` | Secret used to sign and verify authentication JWTs. Required; must be at least 32 bytes. |
 | `OTP_SECRET` | Optional dedicated HMAC secret for OTP hashes. Falls back to `JWT_SECRET` when omitted. |
 | `MONGODB_TEST_URI` | Optional MongoDB URI for backend tests; defaults to `mongodb://127.0.0.1:27017/workflow_automation_test`. |
+| `WORKFLOW_EXECUTION_TIMEOUT_MS` | Maximum wall-clock time for one synchronous workflow run in milliseconds; defaults to `30000`. |
 | `SMTP_HOST` | Gmail SMTP host; defaults to `smtp.gmail.com`. |
 | `SMTP_PORT` | Gmail SMTP port; defaults to `465`. |
 | `SMTP_SECURE` | Set to `true` for implicit TLS; defaults to `true`. |
@@ -117,7 +118,7 @@ New accounts are created as unverified. The dashboard reminder and Account page 
 
 ## Dashboard and Workflow Management
 
-The protected dashboard lists the signed-in user's workflows, showing their names, descriptions, update dates, node counts, and draft/active status. Users can create workflows, edit their name and description, open the editor, and delete workflows after confirmation. The active status is currently informational; there is no activation control or workflow execution.
+The protected dashboard lists the signed-in user's workflows, showing their names, descriptions, update dates, node counts, and draft/active status. Users can create workflows, edit their name and description, open the editor, and delete workflows after confirmation. Authenticated owners can activate/deactivate workflows and manage webhook credentials through the API; the frontend does not yet expose these controls. Owners can also start a synchronous manual run through the API.
 
 The backend scopes workflow list, read, update, and delete operations to the authenticated owner. Requests for another user's workflow return `404`, avoiding disclosure of whether that workflow exists.
 
@@ -130,7 +131,7 @@ The editor uses `@xyflow/react` to display and manipulate a graph. Users can add
 - **Condition nodes** have a configurable label, field, operator, and value, with true and false output handles.
 - Edges connect nodes. A condition can have one outgoing connection per true/false branch; other nodes can have one outgoing connection. A node can have only one incoming connection. Cycles and converging branches are disallowed.
 
-These settings describe the graph only; selecting a webhook, schedule, action, or condition does not process or execute it. The editor loads a saved workflow from the backend and saves changes explicitly with **Save workflow**. It sends node and edge arrays to the workflow update endpoint; React Flow's transient selection and layout measurements are stripped before saving. MongoDB persists these arrays as flexible embedded values on the workflow document, and reopening the workflow loads them back into the editor.
+The editor loads a saved workflow from the backend and saves changes explicitly with **Save workflow**. It sends node and edge arrays to the workflow update endpoint; React Flow's transient selection and layout measurements are stripped before saving. MongoDB persists these arrays as flexible embedded values on the workflow document, and reopening the workflow loads them back into the editor. The backend validates saved graphs and supports synchronous execution of reachable nodes using the Email, API Request, and Delay actions. Active workflows with a valid webhook trigger can also be started through the webhook API; schedule triggers do not start runs automatically.
 
 ## API Documentation
 
@@ -152,7 +153,108 @@ All paths are relative to the API base URL (`http://localhost:5000/api` by defau
 | `GET` | `/workflows` | List the current user's workflows, most recently updated first. | Yes |
 | `GET` | `/workflows/:id` | Retrieve one workflow belonging to the current user. | Yes |
 | `PATCH` | `/workflows/:id` | Update a workflow's name, description, nodes, and/or edges. | Yes |
+| `PATCH` | `/workflows/:id/activation` | Set `{ "active": true }` to activate or `{ "active": false }` to deactivate. Activation requires a webhook credential; returns `409` if none exists. | Yes |
+| `POST` | `/workflows/:id/webhook` | Generate or rotate a webhook credential. Returns the raw credential once in `data.credential`; only its SHA-256 hash is stored. | Yes |
+| `DELETE` | `/workflows/:id/webhook` | Revoke the webhook credential and deactivate the workflow. Returns `204`. | Yes |
 | `DELETE` | `/workflows/:id` | Delete a workflow belonging to the current user. | Yes |
+| `POST` | `/workflows/:id/execute` | Run an owned workflow synchronously with an optional JSON object as the manual trigger payload. The response includes status, result, safe error details, node logs, and warnings. | Yes |
+| `POST` | `/webhooks/:workflowId` | Run an active workflow with a valid webhook trigger, using the JSON request body as trigger input. | Bearer credential |
+
+### Triggering a webhook
+
+Generate or rotate a credential with the authenticated `POST /api/workflows/:id/webhook` endpoint; the raw credential is returned once in `data.credential`. Activate the workflow with `PATCH /api/workflows/:id/activation` and `{ "active": true }`. Rotation invalidates the previous credential, and revocation also deactivates the workflow.
+
+Send the credential only in the Authorization header. Do not put it in a URL or query parameter:
+
+```http
+POST /api/webhooks/64f1a2b3c4d5e6f789012345
+Authorization: Bearer <credential>
+Content-Type: application/json
+
+{"customer":{"name":"Riley","email":"riley@example.com"}}
+```
+
+Successful requests return `200` with `data.executionId`, `data.status` (`Success` or `Failed`), the result, safe error details, node logs, timing information, and warnings. Execution failures still return `200`: the request was valid and the synchronous run completed, while `data.status` reports its outcome. Example:
+
+```json
+{
+  "data": {
+    "executionId": "665012345678901234567890",
+    "workflowId": "64f1a2b3c4d5e6f789012345",
+    "triggerType": "webhook",
+    "status": "Success",
+    "result": { "trigger": { "customer": { "name": "Riley" } } },
+    "error": null,
+    "nodeLogs": [
+      {
+        "nodeId": "trigger",
+        "type": "trigger",
+        "status": "success",
+        "input": { "payload": { "customer": { "name": "Riley" } } },
+        "output": { "customer": { "name": "Riley" } },
+        "error": null,
+        "startedAt": "2026-12-03T10:00:00.000Z",
+        "completedAt": "2026-12-03T10:00:00.000Z",
+        "durationMs": 0
+      }
+    ],
+    "startedAt": "2026-12-03T10:00:00.000Z",
+    "completedAt": "2026-12-03T10:00:00.010Z",
+    "durationMs": 10,
+    "warnings": []
+  }
+}
+```
+
+For an execution-level failure, the synchronous request still returns `200`, with `data.status` set to `Failed` and a safe error summary:
+
+```json
+{
+  "data": {
+    "executionId": "665012345678901234567891",
+    "workflowId": "64f1a2b3c4d5e6f789012345",
+    "triggerType": "webhook",
+    "status": "Failed",
+    "result": { "trigger": {} },
+    "error": {
+      "code": "EXECUTION_TIMEOUT",
+      "message": "Workflow execution exceeded the maximum duration"
+    },
+    "nodeLogs": [
+      {
+        "nodeId": "trigger",
+        "type": "trigger",
+        "status": "success",
+        "input": { "payload": {} },
+        "output": {},
+        "error": null,
+        "startedAt": "2026-12-03T10:00:00.000Z",
+        "completedAt": "2026-12-03T10:00:00.000Z",
+        "durationMs": 0
+      },
+      {
+        "nodeId": "delay",
+        "type": "action",
+        "status": "failed",
+        "input": { "previousNodeId": "trigger", "previousOutput": {} },
+        "error": {
+          "code": "EXECUTION_TIMEOUT",
+          "message": "Workflow execution exceeded the maximum duration"
+        },
+        "startedAt": "2026-12-03T10:00:00.000Z",
+        "completedAt": "2026-12-03T10:00:30.000Z",
+        "durationMs": 30000
+      }
+    ],
+    "startedAt": "2026-12-03T10:00:00.000Z",
+    "completedAt": "2026-12-03T10:00:30.000Z",
+    "durationMs": 30000,
+    "warnings": []
+  }
+}
+```
+
+Expected errors: `404 WEBHOOK_NOT_FOUND` for missing, malformed, or invalid credentials and unknown/inactive workflows; `400 INVALID_WEBHOOK_CONFIGURATION` for an invalid graph or non-webhook trigger; `400 INVALID_JSON_BODY` or `400 INVALID_WEBHOOK_BODY` for malformed or non-object JSON; `415 UNSUPPORTED_MEDIA_TYPE` for requests without JSON content type; `413 REQUEST_BODY_TOO_LARGE` for bodies over 1 MB; `429 RATE_LIMITED` after 60 requests per IP in 15 minutes; and `500 INTERNAL_SERVER_ERROR` for unexpected server errors. Credentials are SHA-256 hashed for matching, never returned by this endpoint or written to execution records, and are not logged. Use HTTPS in production. Deactivation and revocation stop new executions but do not cancel requests already accepted. The default in-memory rate-limit store is per server process; use a shared store if deploying multiple instances.
 
 ## Testing and Validation
 
@@ -169,7 +271,9 @@ npm run lint
 npm run build
 ```
 
-The backend suite has 14 MongoDB-backed integration tests. It loads `server/.env`, uses `MONGODB_TEST_URI` when set (otherwise the local test URI listed above), and clears the `User` and `Workflow` collections before each test. **Use a dedicated test database; do not point `MONGODB_TEST_URI` at development or production data.**
+The backend suite includes MongoDB-backed integration and execution tests. It loads `server/.env`, uses `MONGODB_TEST_URI` when set (otherwise the local test URI listed above), and clears the `User`, `Workflow`, `Execution`, and email-verification collections before each test. **Use a dedicated test database; do not point `MONGODB_TEST_URI` at development or production data.**
+
+Before production deployment, explicitly ensure the unique sparse `webhookTokenHash` index exists. Check for duplicate hashes and conflicting explicit null values before creating the index.
 
 ## Current Project Status
 
@@ -193,19 +297,27 @@ The backend suite has 14 MongoDB-backed integration tests. It loads `server/.env
 - Dashboard verification reminder and login OTP route.
 - TTL and active-challenge MongoDB indexes for email/login challenges.
 
+### Implemented in Day 3
+
+- Shared graph validation and synchronous execution engine for manual workflow runs.
+- Email, API Request, and bounded Delay action handlers, plus condition evaluation.
+- Owner-scoped `POST /api/workflows/:id/execute` with persisted execution snapshots, status, results, errors, and node logs.
+- Sensitive-value redaction and storage limits for execution data.
+- Owner-scoped workflow activation/deactivation and webhook credential generation, rotation, and revocation. Raw credentials are returned only once; workflow responses expose neither credentials nor their hashes.
+- Public `POST /api/webhooks/:workflowId` receiver with bearer credential verification, activation/configuration checks, synchronous execution, and persisted outcomes.
+
 ### Not yet implemented / planned
 
-- Workflow execution engine and graph traversal.
-- Actual trigger processing (including webhook and scheduled triggers).
-- Action execution and condition evaluation.
-- Execution history, run status, and logs.
+- Frontend controls for starting and viewing manual runs.
+- Scheduled triggers.
+- Execution history and detail/log retrieval endpoints and UI.
 
 ## Known Limitations
 
-Workflows can currently be designed, configured, saved, and reopened, but their nodes do not execute yet. Trigger and action selections and condition settings are stored as graph configuration only. There is no workflow activation, execution history, or run logging.
+Manual and webhook execution are synchronous and share the same engine-wide deadline, configurable with `WORKFLOW_EXECUTION_TIMEOUT_MS` (default 30 seconds). The webhook receiver validates the active workflow and credential before creating an execution. There is no cancellation, retry, scheduling, or execution-history API/UI yet. If the server process stops after an execution is saved as `Running`, or the database cannot persist its terminal state, that record may remain `Running`; automatic recovery is not implemented.
 
 ## Future Development Roadmap
 
-1. Implement the workflow execution engine, trigger processing, action handlers, condition evaluation, and execution records/logging.
-2. Add workflow activation and practical trigger integrations, then test end-to-end runs.
-3. Consider further integrations and operational features such as credential management and real-time execution updates after the core engine is working.
+1. Add frontend controls for synchronous manual execution and display the returned status, results, and node logs.
+2. Add execution-history endpoints and UI.
+3. Consider operational features such as credential management UI and real-time execution updates.

@@ -97,6 +97,155 @@ function NodeConfigurationPanel({ node, onChange, onConfigChange, onDelete }) {
                   value={config.notes || ""}
                 />
               </label>
+
+              {(config.actionType || "email") === "email" && (
+                <>
+                  <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
+                    <span>Recipient</span>
+                    <input
+                      className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                      onChange={(event) =>
+                        onConfigChange("recipient", event.target.value)
+                      }
+                      placeholder="recipient@example.com"
+                      value={config.recipient || ""}
+                    />
+                  </label>
+                  <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
+                    <span>Subject</span>
+                    <input
+                      className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                      onChange={(event) =>
+                        onConfigChange("subject", event.target.value)
+                      }
+                      value={config.subject || ""}
+                    />
+                  </label>
+                  <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b] max-[760px]:col-span-full">
+                    <span>Body</span>
+                    <textarea
+                      className="min-h-[70px] w-full resize-y rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal leading-[1.45] text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                      onChange={(event) =>
+                        onConfigChange("body", event.target.value)
+                      }
+                      rows={4}
+                      value={config.body || ""}
+                    />
+                  </label>
+                </>
+              )}
+
+              {config.actionType === "apiRequest" && (
+                <>
+                  <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b] max-[760px]:col-span-full">
+                    <span>URL</span>
+                    <input
+                      className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                      onChange={(event) =>
+                        onConfigChange("url", event.target.value)
+                      }
+                      placeholder="https://example.com/api"
+                      value={config.url || ""}
+                    />
+                  </label>
+                  <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
+                    <span>Method</span>
+                    <select
+                      className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                      onChange={(event) =>
+                        onConfigChange("method", event.target.value)
+                      }
+                      value={(config.method || "GET").toUpperCase()}
+                    >
+                      {["GET", "POST", "PUT", "PATCH", "DELETE"].map((method) => (
+                        <option key={method} value={method}>
+                          {method}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b] max-[760px]:col-span-full">
+                    <span>Headers (JSON)</span>
+                    <textarea
+                      className="min-h-[60px] w-full resize-y rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 font-mono text-[10px] font-normal leading-[1.45] text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                      onChange={(event) => {
+                        try {
+                          onConfigChange(
+                            "headers",
+                            JSON.parse(event.target.value || "{}"),
+                          );
+                        } catch {
+                          onConfigChange("headers", event.target.value);
+                        }
+                      }}
+                      placeholder={'{"Content-Type":"application/json"}'}
+                      rows={3}
+                      value={
+                        typeof config.headers === "object"
+                          ? JSON.stringify(config.headers, null, 2)
+                          : config.headers || ""
+                      }
+                    />
+                  </label>
+                  <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b] max-[760px]:col-span-full">
+                    <span>Body (JSON or text)</span>
+                    <textarea
+                      className="min-h-[70px] w-full resize-y rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 font-mono text-[10px] font-normal leading-[1.45] text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        try {
+                          onConfigChange("body", JSON.parse(value));
+                        } catch {
+                          onConfigChange("body", value);
+                        }
+                      }}
+                      placeholder={'{"name":"Riley"}'}
+                      rows={4}
+                      value={
+                        typeof config.body === "object"
+                          ? JSON.stringify(config.body, null, 2)
+                          : config.body || ""
+                      }
+                    />
+                  </label>
+                </>
+              )}
+
+              {config.actionType === "delay" && (
+                <>
+                  <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
+                    <span>Duration</span>
+                    <input
+                      className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                      min="0"
+                      onChange={(event) =>
+                        onConfigChange(
+                          "duration",
+                          event.target.value === ""
+                            ? ""
+                            : Number(event.target.value),
+                        )
+                      }
+                      type="number"
+                      value={config.duration ?? ""}
+                    />
+                  </label>
+                  <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
+                    <span>Unit</span>
+                    <select
+                      className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                      onChange={(event) =>
+                        onConfigChange("unit", event.target.value)
+                      }
+                      value={config.unit || "seconds"}
+                    >
+                      <option value="milliseconds">Milliseconds</option>
+                      <option value="seconds">Seconds</option>
+                      <option value="minutes">Minutes</option>
+                    </select>
+                  </label>
+                </>
+              )}
             </>
           )}
 
@@ -110,7 +259,7 @@ function NodeConfigurationPanel({ node, onChange, onConfigChange, onDelete }) {
                   onChange={(event) =>
                     onConfigChange("field", event.target.value)
                   }
-                  placeholder="e.g. trigger.customer.email"
+                  placeholder="e.g. trigger.payload.customer.email"
                   value={config.field || ""}
                 />
               </label>

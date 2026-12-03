@@ -5,6 +5,7 @@ import cookieParser from "cookie-parser";
 
 import authRoutes from "./routes/auth.routes.js";
 import healthRoutes from "./routes/health.routes.js";
+import webhookRoutes from "./routes/webhook.routes.js";
 import workflowRoutes from "./routes/workflow.routes.js";
 import { getClientOrigin } from "./config/environment.js";
 import { errorHandler } from "./middleware/error.middleware.js";
@@ -25,6 +26,7 @@ app.use(originProtection);
 
 app.use("/api/health", healthRoutes);
 app.use("/api/auth", authRoutes);
+app.use("/api/webhooks", webhookRoutes);
 app.use("/api/workflows", workflowRoutes);
 
 app.use((req, res) => {

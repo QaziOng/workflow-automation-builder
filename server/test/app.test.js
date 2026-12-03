@@ -1,13 +1,14 @@
 import "dotenv/config";
 
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { after, before, beforeEach, test } from "node:test";
 
 import mongoose from "mongoose";
 import request from "supertest";
 
 import transporter from "../src/config/mail.config.js";
+import Execution from "../src/models/execution.model.js";
 import User from "../src/models/user.model.js";
 import Workflow from "../src/models/workflow.model.js";
 import EmailVerification from "../src/models/email-verification.model.js";
@@ -31,7 +32,7 @@ const testPassword = randomBytes(24).toString("hex");
 before(async () => {
   try {
     await mongoose.connect(testMongoUri, { serverSelectionTimeoutMS: 3000 });
-    await Promise.all([User.init(), Workflow.init()]);
+    await Promise.all([User.init(), Workflow.init(), Execution.init()]);
     await EmailVerification.createIndexes();
   } catch {
     throw new Error(
@@ -44,6 +45,7 @@ beforeEach(async () => {
   await Promise.all([
     User.deleteMany({}),
     Workflow.deleteMany({}),
+    Execution.deleteMany({}),
     EmailVerification.deleteMany({}),
   ]);
 });
@@ -67,6 +69,17 @@ async function login(email, password = testPassword) {
     .post("/api/auth/login")
     .set("Origin", clientOrigin)
     .send({ email, password });
+}
+
+async function authenticatedAgent(email) {
+  await register(email);
+  const agent = request.agent(app);
+  const response = await agent
+    .post("/api/auth/login")
+    .set("Origin", clientOrigin)
+    .send({ email, password: testPassword });
+  assert.equal(response.status, 200);
+  return agent;
 }
 
 async function createLoginChallenge(email, otp, overrides = {}) {
@@ -457,6 +470,7 @@ test("creates and lists only owned workflows and hides another user's workflow",
 
   assert.equal(createResponse.status, 201);
   assert.equal(createResponse.body.data.ownerId.toString().length, 24);
+  assert.equal(createResponse.body.data.active, false);
   assert.deepEqual(createResponse.body.data.nodes, []);
   assert.deepEqual(createResponse.body.data.edges, []);
 
@@ -558,13 +572,483 @@ test("updates and deletes workflows only for their owner", async () => {
   assert.equal(graphSaveResponse.body.data.name, "Updated workflow");
   assert.equal(graphSaveResponse.body.data.description, "Original description");
 
+  const execution = await Execution.create({
+    workflowId,
+    ownerId: (await User.findOne({ email: "workflow-owner@example.com" }))._id,
+    triggerType: "manual",
+    snapshot: {
+      name: graphSaveResponse.body.data.name,
+      nodes: graphSaveResponse.body.data.nodes,
+      edges: graphSaveResponse.body.data.edges,
+    },
+  });
   const deleteResponse = await owner
     .delete(`/api/workflows/${workflowId}`)
     .set("Origin", clientOrigin);
   assert.equal(deleteResponse.status, 204);
+  assert.ok(await Execution.findById(execution._id));
 
   const ownerCannotReadDeleted = await owner.get(
     `/api/workflows/${workflowId}`,
   );
   assert.equal(ownerCannotReadDeleted.status, 404);
+});
+
+test("workflow activation and webhook credentials are owner-scoped and revocable", async () => {
+  const owner = await authenticatedAgent("webhook-owner@example.com");
+  const other = await authenticatedAgent("webhook-other@example.com");
+  const firstCreated = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "First webhook workflow" });
+  const secondCreated = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Second webhook workflow" });
+  const firstId = firstCreated.body.data._id;
+  const secondId = secondCreated.body.data._id;
+
+  assert.equal(firstCreated.body.data.active, false);
+  assert.equal(secondCreated.body.data.active, false);
+
+  for (const [method, path, body] of [
+    ["patch", "/api/workflows/not-an-object-id/activation", { active: true }],
+    ["post", "/api/workflows/not-an-object-id/webhook", {}],
+    ["delete", "/api/workflows/not-an-object-id/webhook", undefined],
+  ]) {
+    let response = owner[method](path).set("Origin", clientOrigin);
+    if (body !== undefined) {
+      response = response.send(body);
+    }
+    assert.equal((await response).status, 404);
+  }
+
+  const missingCredential = await owner
+    .patch(`/api/workflows/${firstId}/activation`)
+    .set("Origin", clientOrigin)
+    .send({ active: true });
+  assert.equal(missingCredential.status, 409);
+
+  for (const invalidHash of [
+    null,
+    "",
+    "not-a-hash",
+    "g".repeat(64),
+    "a".repeat(64) + "\n",
+  ]) {
+    await Workflow.updateOne(
+      { _id: firstId },
+      { $set: { webhookTokenHash: invalidHash } },
+    );
+    const invalidCredential = await owner
+      .patch(`/api/workflows/${firstId}/activation`)
+      .set("Origin", clientOrigin)
+      .send({ active: true });
+    assert.equal(invalidCredential.status, 409);
+    assert.equal((await Workflow.findById(firstId)).active, false);
+  }
+  await Workflow.updateOne(
+    { _id: firstId },
+    { $unset: { webhookTokenHash: 1 } },
+  );
+
+  for (const body of [{ active: "true" }, { active: true, extra: true }]) {
+    const invalidBody = await owner
+      .patch(`/api/workflows/${firstId}/activation`)
+      .set("Origin", clientOrigin)
+      .send(body);
+    assert.equal(invalidBody.status, 400);
+  }
+  const unexpectedCredentialBody = await owner
+    .post(`/api/workflows/${firstId}/webhook`)
+    .set("Origin", clientOrigin)
+    .send({ credential: "caller-chosen" });
+  assert.equal(unexpectedCredentialBody.status, 400);
+
+  const firstProvision = await owner
+    .post(`/api/workflows/${firstId}/webhook`)
+    .set("Origin", clientOrigin)
+    .send({});
+  const secondProvision = await owner
+    .post(`/api/workflows/${secondId}/webhook`)
+    .set("Origin", clientOrigin)
+    .send({});
+  assert.equal(firstProvision.status, 200);
+  assert.equal(secondProvision.status, 200);
+  const firstCredential = firstProvision.body.data.credential;
+  const secondCredential = secondProvision.body.data.credential;
+  assert.deepEqual(Object.keys(firstProvision.body.data), ["credential"]);
+  assert.match(firstCredential, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(Buffer.from(firstCredential, "base64url").length, 32);
+  assert.notEqual(firstCredential, secondCredential);
+
+  const firstHash = createHash("sha256").update(firstCredential).digest("hex");
+  const secondHash = createHash("sha256").update(secondCredential).digest("hex");
+  const storedFirst = await Workflow.findById(firstId).select(
+    "+webhookTokenHash",
+  );
+  const storedSecond = await Workflow.findById(secondId).select(
+    "+webhookTokenHash",
+  );
+  assert.equal(storedFirst.webhookTokenHash, firstHash);
+  assert.equal(storedSecond.webhookTokenHash, secondHash);
+  assert.notEqual(storedFirst.webhookTokenHash, firstCredential);
+
+  const otherCannotRotate = await other
+    .post(`/api/workflows/${firstId}/webhook`)
+    .set("Origin", clientOrigin)
+    .send({});
+  const otherCannotRevoke = await other
+    .delete(`/api/workflows/${firstId}/webhook`)
+    .set("Origin", clientOrigin);
+  assert.equal(otherCannotRotate.status, 404);
+  assert.equal(otherCannotRevoke.status, 404);
+  assert.equal(
+    (await Workflow.findById(firstId).select("+webhookTokenHash"))
+      .webhookTokenHash,
+    firstHash,
+  );
+
+  const assertCredentialHidden = (response) => {
+    const serialized = JSON.stringify(response.body);
+    assert.equal(serialized.includes(firstCredential), false);
+    assert.equal(serialized.includes(secondCredential), false);
+    assert.equal(serialized.includes(firstHash), false);
+    assert.equal(serialized.includes(secondHash), false);
+  };
+  assertCredentialHidden(
+    await owner.get(`/api/workflows/${firstId}`).set("Origin", clientOrigin),
+  );
+  assertCredentialHidden(
+    await owner.get("/api/workflows").set("Origin", clientOrigin),
+  );
+  assertCredentialHidden(
+    await owner
+      .patch(`/api/workflows/${firstId}`)
+      .set("Origin", clientOrigin)
+      .send({ name: "Updated webhook workflow" }),
+  );
+
+  const otherCannotActivate = await other
+    .patch(`/api/workflows/${firstId}/activation`)
+    .set("Origin", clientOrigin)
+    .send({ active: true });
+  assert.equal(otherCannotActivate.status, 404);
+
+  const activated = await owner
+    .patch(`/api/workflows/${firstId}/activation`)
+    .set("Origin", clientOrigin)
+    .send({ active: true });
+  assert.equal(activated.status, 200);
+  assert.equal(activated.body.data.active, true);
+  assertCredentialHidden(activated);
+
+  const otherCannotDeactivate = await other
+    .patch(`/api/workflows/${firstId}/activation`)
+    .set("Origin", clientOrigin)
+    .send({ active: false });
+  assert.equal(otherCannotDeactivate.status, 404);
+  assert.equal((await Workflow.findById(firstId)).active, true);
+
+  const deactivated = await owner
+    .patch(`/api/workflows/${firstId}/activation`)
+    .set("Origin", clientOrigin)
+    .send({ active: false });
+  assert.equal(deactivated.status, 200);
+  assert.equal(deactivated.body.data.active, false);
+
+  const rotated = await owner
+    .post(`/api/workflows/${firstId}/webhook`)
+    .set("Origin", clientOrigin)
+    .send({});
+  const rotatedCredential = rotated.body.data.credential;
+  const rotatedHash = createHash("sha256")
+    .update(rotatedCredential)
+    .digest("hex");
+  assert.notEqual(rotatedCredential, firstCredential);
+  assert.equal(await Workflow.exists({ webhookTokenHash: firstHash }), null);
+  assert.equal(
+    (await Workflow.findById(firstId).select("+webhookTokenHash"))
+      .webhookTokenHash,
+    rotatedHash,
+  );
+
+  const activatedBeforeRevoke = await owner
+    .patch(`/api/workflows/${firstId}/activation`)
+    .set("Origin", clientOrigin)
+    .send({ active: true });
+  assert.equal(activatedBeforeRevoke.body.data.active, true);
+  const revoked = await owner
+    .delete(`/api/workflows/${firstId}/webhook`)
+    .set("Origin", clientOrigin);
+  assert.equal(revoked.status, 204);
+  const revokedWorkflow = await Workflow.findById(firstId).select(
+    "+webhookTokenHash",
+  );
+  assert.equal(revokedWorkflow.webhookTokenHash, undefined);
+  assert.equal(revokedWorkflow.active, false);
+  assert.equal(await Workflow.exists({ webhookTokenHash: rotatedHash }), null);
+  assert.equal(await Workflow.exists({ webhookTokenHash: firstHash }), null);
+
+  const activationAfterRevoke = await owner
+    .patch(`/api/workflows/${firstId}/activation`)
+    .set("Origin", clientOrigin)
+    .send({ active: true });
+  assert.equal(activationAfterRevoke.status, 409);
+});
+
+test("manual execution runs an owned workflow and persists its results", async () => {
+  const owner = await authenticatedAgent("manual-owner@example.com");
+  const user = await User.findOne({ email: "manual-owner@example.com" });
+  const workflow = await Workflow.create({
+    ownerId: user._id,
+    name: "Manual execution",
+    nodes: [
+      {
+        id: "trigger",
+        type: "trigger",
+        data: { config: { triggerType: "webhook" } },
+      },
+      {
+        id: "delay",
+        type: "action",
+        data: { config: { actionType: "delay", duration: 0, unit: "milliseconds" } },
+      },
+    ],
+    edges: [{ id: "start-delay", source: "trigger", target: "delay" }],
+  });
+
+  const response = await owner
+    .post(`/api/workflows/${workflow.id}/execute`)
+    .set("Origin", clientOrigin)
+    .send({
+      customer: { name: "Riley" },
+      apiToken: "private-manual-token",
+      metadata: [
+        {
+          nested: [
+            { "X-ApiSecret": "private-custom-api-secret" },
+            { "X-SignatureKey": "private-signature-key" },
+          ],
+        },
+      ],
+    });
+
+  assert.equal(response.status, 200);
+  assert.equal(response.body.data.status, "Success");
+  assert.equal(response.body.data.triggerType, "manual");
+  assert.deepEqual(response.body.data.result.delay, { delayedMs: 0 });
+  assert.deepEqual(
+    response.body.data.nodeLogs.map(({ nodeId, status }) => [nodeId, status]),
+    [["trigger", "success"], ["delay", "success"]],
+  );
+  const responseJson = JSON.stringify(response.body);
+  for (const secret of [
+    "private-manual-token",
+    "private-custom-api-secret",
+    "private-signature-key",
+  ]) {
+    assert.equal(responseJson.includes(secret), false);
+  }
+
+  const execution = await Execution.findById(response.body.data.executionId);
+  assert.ok(execution);
+  assert.equal(execution.workflowId.toString(), workflow.id);
+  assert.equal(execution.ownerId.toString(), user.id);
+  assert.equal(execution.triggerType, "manual");
+  assert.equal(execution.status, "Success");
+  assert.deepEqual(execution.result.delay, { delayedMs: 0 });
+  assert.deepEqual(execution.input, {
+    customer: { name: "Riley" },
+    apiToken: "[REDACTED]",
+    metadata: [
+      {
+        nested: [
+          { "X-ApiSecret": "[REDACTED]" },
+          { "X-SignatureKey": "[REDACTED]" },
+        ],
+      },
+    ],
+  });
+  assert.equal(execution.snapshot.nodes.length, 2);
+  const persistedJson = JSON.stringify(execution);
+  assert.equal(persistedJson.includes("private-custom-api-secret"), false);
+  assert.equal(persistedJson.includes("private-signature-key"), false);
+
+  await Workflow.updateOne(
+    { _id: workflow._id },
+    { $set: { name: "Edited workflow", nodes: [] } },
+  );
+  const unchangedExecution = await Execution.findById(execution._id);
+  assert.equal(unchangedExecution.snapshot.name, "Manual execution");
+  assert.equal(unchangedExecution.snapshot.nodes.length, 2);
+});
+
+test("manual execution validates workflow IDs, existence, and ownership", async () => {
+  const owner = await authenticatedAgent("manual-workflow-owner@example.com");
+  const other = await authenticatedAgent("manual-workflow-other@example.com");
+  const user = await User.findOne({ email: "manual-workflow-owner@example.com" });
+  const workflow = await Workflow.create({
+    ownerId: user._id,
+    name: "Owned workflow",
+    nodes: [],
+    edges: [],
+  });
+
+  const invalidId = await owner
+    .post("/api/workflows/not-an-object-id/execute")
+    .set("Origin", clientOrigin)
+    .send({});
+  assert.equal(invalidId.status, 404);
+
+  const missing = await owner
+    .post(`/api/workflows/${new mongoose.Types.ObjectId()}/execute`)
+    .set("Origin", clientOrigin)
+    .send({});
+  assert.equal(missing.status, 404);
+
+  const notOwner = await other
+    .post(`/api/workflows/${workflow.id}/execute`)
+    .set("Origin", clientOrigin)
+    .send({});
+  assert.equal(notOwner.status, 404);
+  assert.equal(await Execution.countDocuments({ workflowId: workflow._id }), 0);
+
+  const unauthenticated = await request(app)
+    .post(`/api/workflows/${workflow.id}/execute`)
+    .set("Origin", clientOrigin)
+    .send({});
+  assert.equal(unauthenticated.status, 401);
+});
+
+test("manual execution rejects invalid JSON payload shapes", async () => {
+  const owner = await authenticatedAgent("manual-payload-owner@example.com");
+  const user = await User.findOne({ email: "manual-payload-owner@example.com" });
+  const workflow = await Workflow.create({
+    ownerId: user._id,
+    name: "Manual payload",
+    nodes: [
+      {
+        id: "trigger",
+        type: "trigger",
+        data: { config: { triggerType: "manual" } },
+      },
+    ],
+    edges: [],
+  });
+
+  for (const payload of [[], null, "not-an-object"]) {
+    const response = await owner
+      .post(`/api/workflows/${workflow.id}/execute`)
+      .set("Origin", clientOrigin)
+      .set("Content-Type", "application/json")
+      .send(JSON.stringify(payload));
+    assert.equal(response.status, 400);
+    assert.equal(typeof response.body.error.code, "string");
+  }
+  assert.equal(await Execution.countDocuments({ workflowId: workflow._id }), 0);
+});
+
+test("manual execution allows an empty body and rejects non-JSON bodies", async () => {
+  const owner = await authenticatedAgent("manual-content-type-owner@example.com");
+  const user = await User.findOne({
+    email: "manual-content-type-owner@example.com",
+  });
+  const workflow = await Workflow.create({
+    ownerId: user._id,
+    name: "Optional payload",
+    nodes: [
+      {
+        id: "trigger",
+        type: "trigger",
+        data: { config: { triggerType: "manual" } },
+      },
+    ],
+    edges: [],
+  });
+
+  const emptyBody = await owner
+    .post(`/api/workflows/${workflow.id}/execute`)
+    .set("Origin", clientOrigin);
+  assert.equal(emptyBody.status, 200);
+  assert.equal(emptyBody.body.data.status, "Success");
+  const execution = await Execution.findById(emptyBody.body.data.executionId);
+  assert.deepEqual(execution.input, {});
+
+  const unsupportedBody = await owner
+    .post(`/api/workflows/${workflow.id}/execute`)
+    .set("Origin", clientOrigin)
+    .set("Content-Type", "text/plain")
+    .send("payload is not JSON");
+  assert.equal(unsupportedBody.status, 400);
+  assert.deepEqual(unsupportedBody.body.error, {
+    code: "INVALID_REQUEST_CONTENT_TYPE",
+    message: "Request body must be JSON",
+  });
+  assert.equal(await Execution.countDocuments({ workflowId: workflow._id }), 1);
+});
+
+test("manual execution persists invalid graphs and failed actions as Failed", async () => {
+  const owner = await authenticatedAgent("manual-failures-owner@example.com");
+  const user = await User.findOne({ email: "manual-failures-owner@example.com" });
+  const invalidGraph = await Workflow.create({
+    ownerId: user._id,
+    name: "Invalid graph",
+    nodes: [],
+    edges: [],
+  });
+  const failedAction = await Workflow.create({
+    ownerId: user._id,
+    name: "Failed action",
+    nodes: [
+      {
+        id: "trigger",
+        type: "trigger",
+        data: { config: { triggerType: "manual" } },
+      },
+      {
+        id: "fail",
+        type: "action",
+        data: { config: { actionType: "not-registered" } },
+      },
+    ],
+    edges: [{ id: "start-fail", source: "trigger", target: "fail" }],
+  });
+
+  const invalidResponse = await owner
+    .post(`/api/workflows/${invalidGraph.id}/execute`)
+    .set("Origin", clientOrigin)
+    .send({});
+  assert.equal(invalidResponse.status, 200);
+  assert.equal(invalidResponse.body.data.status, "Failed");
+  assert.equal(invalidResponse.body.data.error.code, "INVALID_WORKFLOW_GRAPH");
+  const invalidRecord = await Execution.findById(
+    invalidResponse.body.data.executionId,
+  );
+  assert.equal(invalidRecord.status, "Failed");
+  assert.equal(invalidRecord.ownerId.toString(), user.id);
+  assert.equal(invalidRecord.snapshot.name, "Invalid graph");
+
+  const failedResponse = await owner
+    .post(`/api/workflows/${failedAction.id}/execute`)
+    .set("Origin", clientOrigin)
+    .send({});
+  assert.equal(failedResponse.status, 200);
+  assert.equal(failedResponse.body.data.status, "Failed");
+  assert.equal(failedResponse.body.data.error.nodeId, "fail");
+  assert.equal(
+    failedResponse.body.data.error.code,
+    "ACTION_HANDLER_NOT_REGISTERED",
+  );
+  assert.equal(
+    failedResponse.body.data.nodeLogs.find(({ nodeId }) => nodeId === "fail")
+      .status,
+    "failed",
+  );
+  const failedRecord = await Execution.findById(
+    failedResponse.body.data.executionId,
+  );
+  assert.equal(failedRecord.status, "Failed");
+  assert.equal(failedRecord.ownerId.toString(), user.id);
+  assert.equal(failedRecord.error.code, "ACTION_HANDLER_NOT_REGISTERED");
 });
