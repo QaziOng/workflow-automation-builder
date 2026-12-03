@@ -94,7 +94,7 @@ function AuthForm({ mode, onSubmit, isLoading = false, errorMessage = "" }) {
 
   return (
     <form
-      className="auth-form"
+      className="grid gap-[18px]"
       onSubmit={handleSubmit}
       noValidate
       aria-busy={isLoading}
@@ -157,13 +157,25 @@ function AuthForm({ mode, onSubmit, isLoading = false, errorMessage = "" }) {
       )}
 
       {(submissionError || errorMessage) && (
-        <p className="auth-alert" role="alert">
+        <p
+          className="m-0 rounded-[7px] border border-[#f4c9cc] bg-[#fff2f2] px-3 py-[11px] text-xs leading-[1.45] text-[#b42332]"
+          role="alert"
+        >
           {submissionError || errorMessage}
         </p>
       )}
 
-      <button className="auth-submit" type="submit" disabled={isLoading}>
-        {isLoading && <span className="auth-spinner" aria-hidden="true" />}
+      <button
+        className="mt-[3px] inline-flex min-h-[47px] items-center justify-center gap-[9px] rounded-lg border-0 bg-[#356fe0] px-4 py-3 text-sm font-semibold text-white shadow-[0_5px_12px_rgba(53,111,224,0.18)] transition-[background-color,box-shadow] duration-[120ms] hover:bg-[#285dc4] hover:shadow-[0_7px_16px_rgba(53,111,224,0.23)] focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-[3px] focus-visible:outline-[rgba(53,111,224,0.35)] disabled:cursor-wait disabled:opacity-[0.76] motion-reduce:transition-none"
+        type="submit"
+        disabled={isLoading}
+      >
+        {isLoading && (
+          <span
+            className="size-[15px] animate-[spin_700ms_linear_infinite] rounded-full border-2 border-[rgba(255,255,255,0.45)] border-t-white motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+        )}
         {isLoading
           ? "Please wait..."
           : isRegister

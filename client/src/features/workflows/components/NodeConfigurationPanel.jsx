@@ -13,21 +13,27 @@ function NodeConfigurationPanel({ node, onChange, onConfigChange, onDelete }) {
   return (
     <aside
       aria-label="Node configuration"
-      className="workflow-editor__inspector"
+      className="min-w-0 border-l border-[#e1e8f0] bg-white px-4 py-[22px] max-[950px]:px-3 max-[760px]:border-l-0 max-[760px]:border-t max-[760px]:px-4 max-[760px]:pb-6 max-[760px]:pt-[18px]"
     >
-      <div className="workflow-editor__panel-heading">
-        <p className="workflow-editor__eyebrow">CONFIGURE</p>
-        <h2>Node settings</h2>
+      <div>
+        <p className="m-0 text-[9px] font-bold tracking-[0.13em] text-[#8c9aad]">
+          CONFIGURE
+        </p>
+        <h2 className="mt-1 text-sm font-bold text-[#2b3c53]">Node settings</h2>
       </div>
 
       {!node ? (
-        <div className="workflow-editor__inspector-empty">
-          <span aria-hidden="true">◎</span>
-          <p>Select a node on the canvas to edit its details.</p>
+        <div className="grid min-h-[170px] content-center justify-items-center gap-[10px] text-center text-[#9aa7b7]">
+          <span aria-hidden="true" className="text-[27px] text-[#8da1bd]">
+            ◎
+          </span>
+          <p className="max-w-[180px] text-[10px] leading-[1.5]">
+            Select a node on the canvas to edit its details.
+          </p>
         </div>
       ) : (
-        <div className="workflow-editor__config-form">
-          <p className="workflow-editor__node-type">
+        <div className="mt-[18px] grid gap-[15px] max-[760px]:grid-cols-2">
+          <p className="m-0 rounded-md bg-[#f4f7fb] px-[9px] py-[7px] text-[10px] font-semibold text-[#61728a] max-[760px]:col-span-full">
             {node.type === "trigger"
               ? "Trigger node"
               : node.type === "condition"
@@ -35,9 +41,10 @@ function NodeConfigurationPanel({ node, onChange, onConfigChange, onDelete }) {
                 : "Action node"}
           </p>
 
-          <label className="workflow-editor__field">
+          <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
             <span>Label</span>
             <input
+              className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
               maxLength={100}
               onChange={(event) => onChange("label", event.target.value)}
               value={node.data.label || ""}
@@ -45,9 +52,10 @@ function NodeConfigurationPanel({ node, onChange, onConfigChange, onDelete }) {
           </label>
 
           {node.type === "trigger" && (
-            <label className="workflow-editor__field">
+            <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
               <span>Trigger type</span>
               <select
+                className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                 onChange={(event) =>
                   onConfigChange("triggerType", event.target.value)
                 }
@@ -62,9 +70,10 @@ function NodeConfigurationPanel({ node, onChange, onConfigChange, onDelete }) {
 
           {node.type === "action" && (
             <>
-              <label className="workflow-editor__field">
+              <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
                 <span>Action type</span>
                 <select
+                  className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                   onChange={(event) =>
                     onConfigChange("actionType", event.target.value)
                   }
@@ -75,9 +84,10 @@ function NodeConfigurationPanel({ node, onChange, onConfigChange, onDelete }) {
                   <option value="delay">Delay</option>
                 </select>
               </label>
-              <label className="workflow-editor__field">
+              <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
                 <span>Notes</span>
                 <textarea
+                  className="min-h-[35px] w-full resize-y rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal leading-[1.45] text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                   maxLength={1000}
                   onChange={(event) =>
                     onConfigChange("notes", event.target.value)
@@ -92,9 +102,10 @@ function NodeConfigurationPanel({ node, onChange, onConfigChange, onDelete }) {
 
           {node.type === "condition" && (
             <>
-              <label className="workflow-editor__field">
+              <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
                 <span>Field</span>
                 <input
+                  className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                   maxLength={200}
                   onChange={(event) =>
                     onConfigChange("field", event.target.value)
@@ -103,9 +114,10 @@ function NodeConfigurationPanel({ node, onChange, onConfigChange, onDelete }) {
                   value={config.field || ""}
                 />
               </label>
-              <label className="workflow-editor__field">
+              <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
                 <span>Operator</span>
                 <select
+                  className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                   onChange={(event) =>
                     onConfigChange("operator", event.target.value)
                   }
@@ -118,9 +130,10 @@ function NodeConfigurationPanel({ node, onChange, onConfigChange, onDelete }) {
                   ))}
                 </select>
               </label>
-              <label className="workflow-editor__field">
+              <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
                 <span>Value</span>
                 <input
+                  className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                   maxLength={500}
                   onChange={(event) =>
                     onConfigChange("value", event.target.value)
@@ -128,14 +141,14 @@ function NodeConfigurationPanel({ node, onChange, onConfigChange, onDelete }) {
                   value={config.value || ""}
                 />
               </label>
-              <p className="workflow-editor__field-hint">
+              <p className="-mt-[5px] text-[9px] leading-[1.45] text-[#8290a2] max-[760px]:col-span-full">
                 True and false outputs can each connect to one node.
               </p>
             </>
           )}
 
           <button
-            className="workflow-editor__delete-node"
+            className="mt-[6px] min-h-[34px] rounded-md border border-[#f0d2d5] bg-white text-[10px] font-semibold text-[#b42332] hover:bg-[#fff5f5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b42332] max-[760px]:col-span-full"
             onClick={onDelete}
             type="button"
           >

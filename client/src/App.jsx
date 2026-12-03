@@ -19,7 +19,11 @@ function HomeRoute() {
 
   if (isLoading) {
     return (
-      <main className="auth-loading" role="status" aria-live="polite">
+      <main
+        className="grid min-h-screen place-items-center bg-[#f7f9fc] text-sm text-[#68788d]"
+        role="status"
+        aria-live="polite"
+      >
         Checking your session...
       </main>
     );
@@ -30,31 +34,36 @@ function HomeRoute() {
 
 function App() {
   return (
-    <Routes>
-      <Route path="/" element={<HomeRoute />} />
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/register" element={<RegisterPage />} />
-      <Route path="/verify-login" element={<LoginOtpPage />} />
-      <Route element={<ProtectedRoute />}>
-        <Route path="/dashboard" element={<DashboardPage />} />
-        <Route path="/account" element={<AccountPage />} />
-        <Route
-          path="/workflows/:id"
-          element={
-            <Suspense
-              fallback={
-                <main className="auth-loading" role="status">
-                  Loading editor…
-                </main>
-              }
-            >
-              <WorkflowEditorPage />
-            </Suspense>
-          }
-        />
-      </Route>
-      <Route path="*" element={<NotFoundPage />} />
-    </Routes>
+    <div className="min-h-screen min-w-[320px] [font-family:Inter,Segoe_UI,Roboto,sans-serif] antialiased">
+      <Routes>
+        <Route path="/" element={<HomeRoute />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/verify-login" element={<LoginOtpPage />} />
+        <Route element={<ProtectedRoute />}>
+          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/account" element={<AccountPage />} />
+          <Route
+            path="/workflows/:id"
+            element={
+              <Suspense
+                fallback={
+                  <main
+                    className="grid min-h-screen place-items-center bg-[#f7f9fc] text-sm text-[#68788d]"
+                    role="status"
+                  >
+                    Loading editor…
+                  </main>
+                }
+              >
+                <WorkflowEditorPage />
+              </Suspense>
+            }
+          />
+        </Route>
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
+    </div>
   );
 }
 

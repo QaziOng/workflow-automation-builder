@@ -4,7 +4,7 @@ Dynamic Workflow Automation Builder is a web application for creating and visual
 
 ## Technology Stack
 
-- **Frontend:** React 19, React Router 7, `@xyflow/react` (React Flow), Vite 8, and Oxlint; JavaScript ES modules and CSS.
+- **Frontend:** React 19, React Router 7, `@xyflow/react` (React Flow), Vite 8, Tailwind CSS 4, and Oxlint; JavaScript ES modules with Tailwind utilities in JSX.
 - **Backend:** Node.js, Express 5, Mongoose, Zod, bcryptjs, JSON Web Tokens, Nodemailer, cookie-parser, CORS, Helmet, and express-rate-limit.
 - **Database:** MongoDB, accessed through Mongoose.
 - **Backend tests:** Node's built-in test runner and Supertest.
@@ -17,7 +17,7 @@ client/
     components/       Shared component directories
     features/
       auth/           Authentication context, hooks, UI, and protected routes
-      workflows/      Workflow canvas, node configuration, dialog, and styles
+      workflows/      Workflow canvas, node configuration, and dialog
     pages/             Login, registration, dashboard, editor, and not-found pages
     services/          API client and auth/workflow API calls
 server/
@@ -33,6 +33,8 @@ server/
 ```
 
 `client/src/features/workflows/components/WorkflowCanvas.jsx` renders the graph; `WorkflowEditorPage.jsx` handles editor state, connections, loading, and saving. `NodeConfigurationPanel.jsx` edits node labels and configuration. Backend routes are mounted by `server/src/app.js`. The `client` and `server` directories have separate package manifests; run commands from the corresponding directory.
+
+Frontend styles use Tailwind utility classes in JSX. `client/src/index.css` is the Tailwind entrypoint, and `WorkflowCanvas.jsx` imports React Flow's package stylesheet for its canvas controls.
 
 ## Prerequisites
 

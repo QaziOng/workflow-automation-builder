@@ -9,6 +9,7 @@ import {
   ReactFlow,
   useReactFlow,
 } from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
 
 const nodeTypes = {
   trigger: TriggerNode,
@@ -52,7 +53,7 @@ function WorkflowCanvas({
 
   return (
     <div
-      className="workflow-canvas"
+      className="h-full min-h-[520px] w-full max-[760px]:min-h-[55vh]"
       onDragOver={(event) => {
         event.preventDefault();
         event.dataTransfer.dropEffect = "move";
@@ -60,6 +61,7 @@ function WorkflowCanvas({
       onDrop={handleDrop}
     >
       <ReactFlow
+        className="h-full w-full"
         defaultEdgeOptions={{
           type: "smoothstep",
           markerEnd: { type: MarkerType.ArrowClosed },
@@ -81,8 +83,12 @@ function WorkflowCanvas({
         snapGrid={[16, 16]}
       >
         <Background color="#dce4ef" gap={20} size={1} />
-        <Controls position="bottom-left" />
+        <Controls
+          className="overflow-hidden rounded-[7px] border border-[#dfe6ef] shadow-[0_3px_10px_rgba(27,49,77,0.08)]"
+          position="bottom-left"
+        />
         <MiniMap
+          className="overflow-hidden rounded-lg border border-[#dfe6ef] shadow-[0_3px_10px_rgba(27,49,77,0.08)] max-[760px]:hidden"
           maskColor="rgba(238, 243, 249, 0.72)"
           nodeColor={(node) => {
             if (node.type === "trigger") return "#78a5f1";
@@ -110,50 +116,90 @@ function ConditionNode(props) {
 
 function NodeCard({ data, selected, kind, title }) {
   const config = data.config || {};
+  const kindClasses =
+    kind === "trigger"
+      ? "border-t-[#5d8de3]"
+      : kind === "action"
+        ? "border-t-[#50a47a]"
+        : "border-t-[#8b70cf]";
+  const iconClasses =
+    kind === "trigger"
+      ? "bg-[#eaf1ff] text-[#356fe0]"
+      : kind === "action"
+        ? "bg-[#e9f7ef] text-[#24784e]"
+        : "bg-[#f1ecff] text-[#7653be]";
+  const handleStyle = {
+    width: 9,
+    height: 9,
+    borderWidth: 2,
+    borderColor:
+      kind === "trigger"
+        ? "#5d8de3"
+        : kind === "condition"
+          ? "#8b70cf"
+          : "#8095b3",
+    backgroundColor: "#fff",
+  };
 
   return (
     <div
-      className={`workflow-node is-${kind}${selected ? " is-selected" : ""}`}
+      className={`relative min-w-[188px] rounded-[10px] border border-[#dfe6ef] border-t-[3px] bg-white p-3 shadow-[0_5px_16px_rgba(37,58,86,0.09)] transition-[border-color,box-shadow] duration-[120ms] ${kindClasses} motion-reduce:transition-none ${
+        selected
+          ? "border-[#5584dc] shadow-[0_0_0_3px_rgba(53,111,224,0.14),0_7px_18px_rgba(37,58,86,0.1)]"
+          : ""
+      }`}
     >
       {kind !== "trigger" && (
         <Handle
-          className="workflow-node__handle"
           position={Position.Top}
+          style={handleStyle}
           type="target"
         />
       )}
-      <div className="workflow-node__content">
-        <span className={`workflow-node__icon is-${kind}`}>
+      <div className="flex items-center gap-[10px]">
+        <span
+          className={`grid size-[31px] shrink-0 place-items-center rounded-lg text-[15px] ${iconClasses}`}
+        >
           {kind === "trigger" ? "⚡" : kind === "condition" ? "◇" : "↗"}
         </span>
-        <span className="workflow-node__text">
-          <small>{title}</small>
-          <strong>{data.label || title}</strong>
-          <span>{nodeSummary(kind, config)}</span>
+        <span className="grid min-w-0 gap-[3px]">
+          <small className="text-[8px] font-bold tracking-[0.1em] text-[#8997a9]">
+            {title}
+          </small>
+          <strong className="truncate text-[11px] font-bold text-[#2b3c53]">
+            {data.label || title}
+          </strong>
+          <span className="truncate text-[9px] text-[#8290a2]">
+            {nodeSummary(kind, config)}
+          </span>
         </span>
       </div>
       {kind === "condition" ? (
-        <div className="workflow-node__branches">
-          <span className="workflow-node__branch-label is-true">True</span>
+        <div className="relative -mx-[2px] -mb-[5px] mt-[6px] h-[22px]">
+          <span className="absolute left-[18%] top-[5px] text-[8px] text-[#77869a]">
+            True
+          </span>
           <Handle
-            className="workflow-node__handle workflow-node__handle--true"
             id="true"
             position={Position.Bottom}
+            style={{ ...handleStyle, left: "30%" }}
             type="source"
           />
-          <span className="workflow-node__branch-label is-false">False</span>
+          <span className="absolute right-[16%] top-[5px] text-[8px] text-[#77869a]">
+            False
+          </span>
           <Handle
-            className="workflow-node__handle workflow-node__handle--false"
             id="false"
             position={Position.Bottom}
+            style={{ ...handleStyle, left: "70%" }}
             type="source"
           />
         </div>
       ) : (
         <Handle
-          className="workflow-node__handle"
           id="output"
           position={Position.Bottom}
+          style={handleStyle}
           type="source"
         />
       )}

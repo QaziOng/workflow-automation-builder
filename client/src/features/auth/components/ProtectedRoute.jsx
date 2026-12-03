@@ -7,7 +7,11 @@ function ProtectedRoute() {
 
   if (isLoading) {
     return (
-      <main className="auth-loading" role="status" aria-live="polite">
+      <main
+        className="grid min-h-screen place-items-center bg-[#f7f9fc] text-sm text-[#68788d]"
+        role="status"
+        aria-live="polite"
+      >
         Checking your session...
       </main>
     );
