@@ -190,7 +190,10 @@ function DashboardPage() {
             end
             to="/dashboard"
           >
-            <span aria-hidden="true" className="grid size-5 shrink-0 place-items-center">
+            <span
+              aria-hidden="true"
+              className="grid size-5 shrink-0 place-items-center"
+            >
               <DashboardGlyph />
             </span>
             Dashboard
@@ -199,7 +202,10 @@ function DashboardPage() {
             className="flex min-h-9 items-center gap-2 rounded-lg px-2 text-sm text-[#525252] no-underline transition-colors duration-[140ms] hover:bg-[#f4f4f5] hover:text-[#171717] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] max-[760px]:px-[10px] motion-reduce:transition-none"
             href="#workflows"
           >
-            <span aria-hidden="true" className="grid size-5 shrink-0 place-items-center">
+            <span
+              aria-hidden="true"
+              className="grid size-5 shrink-0 place-items-center"
+            >
               <WorkflowGlyph />
             </span>
             Workflows
@@ -228,7 +234,9 @@ function DashboardPage() {
 
       <main className="mx-auto w-full max-w-[1440px] min-w-0 px-[clamp(24px,4vw,48px)] pb-12 pt-8 max-[760px]:px-4 max-[760px]:pb-8 max-[760px]:pt-6">
         <header className="mb-8 flex items-center justify-between gap-4 max-[760px]:mb-6">
-          <span className="text-[13px] text-[#737373]">Workspace / Dashboard</span>
+          <span className="text-[13px] text-[#737373]">
+            Workspace / Dashboard
+          </span>
           <div className="hidden items-center gap-3 max-[760px]:flex">
             <Link
               className="max-w-[190px] truncate text-[13px] text-[#525252] no-underline hover:underline hover:underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
@@ -251,7 +259,8 @@ function DashboardPage() {
               Your workflows
             </h1>
             <p className="m-0 text-[15px] leading-[1.45] text-[#525252]">
-              Create and organize workflows, then reopen a graph to keep editing.
+              Create and organize workflows, then reopen a graph to keep
+              editing.
             </p>
           </div>
           <button
@@ -305,7 +314,10 @@ function DashboardPage() {
         >
           <div className="flex items-center justify-between gap-4 border-b border-[#e5e5e7] px-6 py-5 max-[560px]:px-4">
             <div>
-              <h2 className="m-0 text-base font-medium text-[#171717]" id="workflows-title">
+              <h2
+                className="m-0 text-base font-medium text-[#171717]"
+                id="workflows-title"
+              >
                 Recent workflows
               </h2>
               <p className="mt-1 text-[13px] text-[#525252]">
@@ -323,7 +335,10 @@ function DashboardPage() {
             </div>
           ) : loadError ? (
             <div className="grid min-h-[220px] justify-items-center content-center gap-3 px-6 py-6 text-center">
-              <p className="m-0 text-sm leading-[1.5] text-[#b42332]" role="alert">
+              <p
+                className="m-0 text-sm leading-[1.5] text-[#b42332]"
+                role="alert"
+              >
                 {loadError}
               </p>
               <button
@@ -353,7 +368,10 @@ function DashboardPage() {
                 onClick={openCreateDialog}
                 type="button"
               >
-                <span aria-hidden="true" className="grid size-4 place-items-center">
+                <span
+                  aria-hidden="true"
+                  className="grid size-4 place-items-center"
+                >
                   <PlusGlyph />
                 </span>
                 Create workflow
