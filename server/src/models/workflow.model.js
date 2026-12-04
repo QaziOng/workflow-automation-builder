@@ -39,6 +39,7 @@ const workflowSchema = new mongoose.Schema(
   {
     timestamps: true,
     toJSON: {
+      virtuals: true,
       transform(_document, result) {
         delete result.webhookTokenHash;
         return result;
@@ -46,6 +47,10 @@ const workflowSchema = new mongoose.Schema(
     },
   },
 );
+
+workflowSchema.virtual("hasWebhookCredential").get(function hasWebhookCredential() {
+  return Boolean(this.webhookTokenHash);
+});
 
 workflowSchema.index(
   { webhookTokenHash: 1 },

@@ -2,6 +2,8 @@
 
 Dynamic Workflow Automation Builder is a web application for creating and visually editing workflow graphs. Users can register, sign in, manage their own workflows, add and configure trigger, action, and condition nodes, connect them, and save and reopen the graph. The backend synchronously executes reachable nodes for manual runs and authenticated webhook triggers.
 
+[Open the standalone user guide](docs/user-guide.html) for step-by-step instructions and practical workflow examples.
+
 ## Technology Stack
 
 - **Frontend:** React 19, React Router 7, `@xyflow/react` (React Flow), Vite 8, Tailwind CSS 4, and Oxlint; JavaScript ES modules with Tailwind utilities in JSX.
@@ -118,7 +120,7 @@ New accounts are created as unverified. The dashboard reminder and Account page 
 
 ## Dashboard and Workflow Management
 
-The protected dashboard lists the signed-in user's workflows, showing their names, descriptions, update dates, node counts, and draft/active status. Users can create workflows, edit their name and description, open the editor, and delete workflows after confirmation. Authenticated owners can activate/deactivate workflows and manage webhook credentials through the API; the frontend does not yet expose these controls. Owners can also start a synchronous manual run through the API.
+The protected dashboard lists the signed-in user's workflows, showing their names, descriptions, update dates, node counts, and draft/active status. Users can create workflows, edit their name and description, open the editor, and delete workflows after confirmation. The editor supports synchronous manual runs, webhook credential provisioning/rotation/revocation, and webhook activation/deactivation.
 
 The backend scopes workflow list, read, update, and delete operations to the authenticated owner. Requests for another user's workflow return `404`, avoiding disclosure of whether that workflow exists.
 
@@ -131,7 +133,7 @@ The editor uses `@xyflow/react` to display and manipulate a graph. Users can add
 - **Condition nodes** have a configurable label, field, operator, and value, with true and false output handles.
 - Edges connect nodes. A condition can have one outgoing connection per true/false branch; other nodes can have one outgoing connection. A node can have only one incoming connection. Cycles and converging branches are disallowed.
 
-The editor loads a saved workflow from the backend and saves changes explicitly with **Save workflow**. It sends node and edge arrays to the workflow update endpoint; React Flow's transient selection and layout measurements are stripped before saving. MongoDB persists these arrays as flexible embedded values on the workflow document, and reopening the workflow loads them back into the editor. The backend validates saved graphs and supports synchronous execution of reachable nodes using the Email, API Request, and Delay actions. Active workflows with a valid webhook trigger can also be started through the webhook API; schedule triggers do not start runs automatically.
+The editor loads a saved workflow from the backend and saves changes explicitly with **Save workflow**. It sends node and edge arrays to the workflow update endpoint; React Flow's transient selection and layout measurements are stripped before saving. MongoDB persists these arrays as flexible embedded values on the workflow document, and reopening the workflow loads them back into the editor. **Run Workflow** validates an optional JSON object and saves unsaved edits before executing; results, errors, node logs, timestamps, duration, and warnings are shown in the editor. Webhook controls in the Trigger configuration can generate or rotate credentials, copy the endpoint, activate/deactivate, and revoke. Schedule triggers do not start runs automatically.
 
 ## API Documentation
 
@@ -306,18 +308,16 @@ Before production deployment, explicitly ensure the unique sparse `webhookTokenH
 - Owner-scoped workflow activation/deactivation and webhook credential generation, rotation, and revocation. Raw credentials are returned only once; workflow responses expose neither credentials nor their hashes.
 - Public `POST /api/webhooks/:workflowId` receiver with bearer credential verification, activation/configuration checks, synchronous execution, and persisted outcomes.
 
-### Not yet implemented / planned
+### Not yet implemented
 
-- Frontend controls for starting and viewing manual runs.
-- Scheduled triggers.
-- Execution history and detail/log retrieval endpoints and UI.
+- Scheduled execution.
+- Execution history and detail/log retrieval endpoints and UI. The editor shows the latest synchronous manual run only while it remains open.
 
 ## Known Limitations
 
-Manual and webhook execution are synchronous and share the same engine-wide deadline, configurable with `WORKFLOW_EXECUTION_TIMEOUT_MS` (default 30 seconds). The webhook receiver validates the active workflow and credential before creating an execution. There is no cancellation, retry, scheduling, or execution-history API/UI yet. If the server process stops after an execution is saved as `Running`, or the database cannot persist its terminal state, that record may remain `Running`; automatic recovery is not implemented.
+Manual and webhook execution are synchronous and share the same engine-wide deadline, configurable with `WORKFLOW_EXECUTION_TIMEOUT_MS` (default 30 seconds). The webhook receiver validates the active workflow and credential before creating an execution. There is no cancellation, retry, scheduling, or execution-history read API/UI yet. If the server process stops after an execution is saved as `Running`, or the database cannot persist its terminal state, that record may remain `Running`; automatic recovery is not implemented.
 
 ## Future Development Roadmap
 
-1. Add frontend controls for synchronous manual execution and display the returned status, results, and node logs.
-2. Add execution-history endpoints and UI.
-3. Consider operational features such as credential management UI and real-time execution updates.
+1. Add owner-scoped execution-history endpoints and UI.
+2. Consider operational features such as real-time execution updates.

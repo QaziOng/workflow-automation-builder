@@ -71,7 +71,10 @@ function WorkflowDialog({
             />
           </label>
 
-          <label className="grid gap-2 text-sm font-medium text-[#404040]" htmlFor="workflow-description">
+          <label
+            className="grid gap-2 text-sm font-medium text-[#404040]"
+            htmlFor="workflow-description"
+          >
             <span>
               Description{" "}
               <span className="text-xs font-normal text-[#737373]">

@@ -42,7 +42,7 @@ export async function getWorkflow(req, res) {
   const workflow = await Workflow.findOne({
     _id: req.params.id,
     ownerId: req.user._id,
-  });
+  }).select("+webhookTokenHash");
 
   if (!workflow) {
     throw workflowNotFound();
@@ -58,7 +58,7 @@ export async function updateWorkflow(req, res) {
     { _id: req.params.id, ownerId: req.user._id },
     { $set: req.validatedBody },
     { returnDocument: "after", runValidators: true },
-  );
+  ).select("+webhookTokenHash");
 
   if (!workflow) {
     throw workflowNotFound();
@@ -94,7 +94,7 @@ export async function setWorkflowActivation(req, res) {
     filter,
     { $set: { active } },
     { returnDocument: "after", runValidators: true },
-  );
+  ).select("+webhookTokenHash");
   if (!workflow) {
     if (active && (await Workflow.exists(ownerFilter))) {
       throw httpError(
@@ -120,7 +120,7 @@ export async function createOrRotateWebhookCredential(req, res) {
     { _id: req.params.id, ownerId: req.user._id },
     { $set: { webhookTokenHash } },
     { returnDocument: "after", runValidators: true },
-  );
+  ).select("+webhookTokenHash");
 
   if (!workflow) {
     throw workflowNotFound();

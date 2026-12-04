@@ -150,11 +150,7 @@ function NodeCard({ data, selected, kind, title }) {
       }`}
     >
       {kind !== "trigger" && (
-        <Handle
-          position={Position.Top}
-          style={handleStyle}
-          type="target"
-        />
+        <Handle position={Position.Top} style={handleStyle} type="target" />
       )}
       <div className="flex items-center gap-[10px]">
         <span
@@ -196,12 +192,7 @@ function NodeCard({ data, selected, kind, title }) {
           />
         </div>
       ) : (
-        <Handle
-          id="output"
-          position={Position.Bottom}
-          style={handleStyle}
-          type="source"
-        />
+        <Handle position={Position.Bottom} style={handleStyle} type="source" />
       )}
     </div>
   );

@@ -7,7 +7,22 @@ const conditionOperators = [
   ["exists", "Exists"],
 ];
 
-function NodeConfigurationPanel({ node, onChange, onConfigChange, onDelete }) {
+function NodeConfigurationPanel({
+  node,
+  onChange,
+  onConfigChange,
+  onDelete,
+  workflow,
+  credential,
+  webhookBusy,
+  webhookError,
+  onGenerateCredential,
+  onActivate,
+  onDeactivate,
+  onRevokeCredential,
+  onCopy,
+  webhookUrl,
+}) {
   const config = node?.data?.config || {};
 
   return (
@@ -52,20 +67,155 @@ function NodeConfigurationPanel({ node, onChange, onConfigChange, onDelete }) {
           </label>
 
           {node.type === "trigger" && (
-            <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
-              <span>Trigger type</span>
-              <select
-                className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
-                onChange={(event) =>
-                  onConfigChange("triggerType", event.target.value)
-                }
-                value={config.triggerType || "manual"}
-              >
-                <option value="manual">Manual</option>
-                <option value="webhook">Webhook</option>
-                <option value="schedule">Schedule</option>
-              </select>
-            </label>
+            <>
+              <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
+                <span>Trigger type</span>
+                <select
+                  className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                  onChange={(event) =>
+                    onConfigChange("triggerType", event.target.value)
+                  }
+                  value={config.triggerType || "manual"}
+                >
+                  <option value="manual">Manual</option>
+                  <option value="webhook">Webhook</option>
+                  <option value="schedule">Schedule</option>
+                </select>
+              </label>
+
+              {(config.triggerType || "manual") === "manual" && (
+                <p className="rounded-md bg-[#f4f7fb] px-[9px] py-2 text-[9px] leading-[1.5] text-[#61728a] max-[760px]:col-span-full">
+                  Start this workflow with the Run Workflow control.
+                </p>
+              )}
+
+              {(config.triggerType || "manual") === "schedule" && (
+                <p className="rounded-md border border-[#f0dfb5] bg-[#fff9e9] px-[9px] py-2 text-[9px] leading-[1.5] text-[#8a651c] max-[760px]:col-span-full">
+                  Schedule triggers are not supported yet. This workflow will
+                  not execute on a schedule.
+                </p>
+              )}
+
+              {(config.triggerType || "manual") === "webhook" && (
+                <div className="grid gap-2 max-[760px]:col-span-full">
+                  <div className="rounded-md border border-[#dfe6ef] p-2">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <strong className="text-[9px] text-[#53647b]">
+                        Webhook
+                      </strong>
+                      <span
+                        className={`rounded-full px-2 py-1 text-[8px] font-bold ${workflow?.active ? "bg-[#e9f7ef] text-[#24784e]" : "bg-[#edf1f6] text-[#6b7b90]"}`}
+                      >
+                        {workflow?.active ? "Active" : "Inactive"}
+                      </span>
+                    </div>
+
+                    <label className="grid gap-1 text-[9px] font-semibold text-[#53647b]">
+                      <span>Endpoint</span>
+                      <span className="break-all rounded border border-[#e1e8f0] bg-[#f8fafc] px-2 py-[7px] font-mono font-normal text-[#34445a]">
+                        {webhookUrl}
+                      </span>
+                    </label>
+                    <button
+                      className="mt-2 min-h-7 w-full rounded-md border border-[#dce4ed] bg-white text-[9px] font-semibold text-[#53647b] hover:bg-[#f7f9fc] disabled:cursor-not-allowed disabled:opacity-50"
+                      onClick={() => onCopy(webhookUrl, "Webhook URL copied")}
+                      type="button"
+                    >
+                      Copy endpoint
+                    </button>
+
+                    <p className="mt-2 text-[8px] leading-[1.5] text-[#8290a2]">
+                      Send{" "}
+                      <strong>Authorization: Bearer &lt;credential&gt;</strong>,{" "}
+                      <strong>Content-Type: application/json</strong>, and a
+                      JSON object body.
+                    </p>
+                  </div>
+
+                  {credential && (
+                    <div className="grid gap-2 rounded-md border border-[#f0dfb5] bg-[#fff9e9] p-2">
+                      <p className="m-0 text-[8px] leading-[1.5] text-[#805f1c]">
+                        Copy this credential now. It is only returned once;
+                        losing it requires generating a replacement.
+                      </p>
+                      <span className="break-all rounded border border-[#eadcae] bg-white px-2 py-[7px] font-mono text-[8px] text-[#34445a]">
+                        {credential}
+                      </span>
+                      <button
+                        className="min-h-7 rounded-md border border-[#d4bd7f] bg-white text-[9px] font-semibold text-[#805f1c]"
+                        onClick={() =>
+                          onCopy(credential, "Webhook credential copied")
+                        }
+                        type="button"
+                      >
+                        Copy credential
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    className="min-h-8 rounded-md border border-[#dce4ed] bg-white text-[9px] font-semibold text-[#53647b] hover:bg-[#f7f9fc] disabled:cursor-not-allowed disabled:opacity-50"
+                    disabled={webhookBusy}
+                    onClick={onGenerateCredential}
+                    type="button"
+                  >
+                    {webhookBusy
+                      ? "Working…"
+                      : credential || workflow?.hasWebhookCredential
+                        ? "Rotate credential"
+                        : "Generate credential"}
+                  </button>
+
+                  {workflow?.active ? (
+                    <button
+                      className="min-h-8 rounded-md border border-[#f0d2d5] bg-white text-[9px] font-semibold text-[#b42332] hover:bg-[#fff5f5] disabled:cursor-not-allowed disabled:opacity-50"
+                      disabled={webhookBusy}
+                      onClick={onDeactivate}
+                      type="button"
+                    >
+                      Deactivate webhook
+                    </button>
+                  ) : (
+                    <button
+                      className="min-h-8 rounded-md border-0 bg-[#356fe0] text-[9px] font-semibold text-white hover:bg-[#285dc4] disabled:cursor-not-allowed disabled:opacity-50"
+                      disabled={
+                        webhookBusy ||
+                        (!credential && !workflow?.hasWebhookCredential)
+                      }
+                      onClick={onActivate}
+                      type="button"
+                    >
+                      Activate webhook
+                    </button>
+                  )}
+
+                  {workflow?.hasWebhookCredential && (
+                    <button
+                      className="min-h-8 rounded-md border border-[#f0d2d5] bg-white text-[9px] font-semibold text-[#b42332] hover:bg-[#fff5f5] disabled:cursor-not-allowed disabled:opacity-50"
+                      disabled={webhookBusy}
+                      onClick={onRevokeCredential}
+                      type="button"
+                    >
+                      Revoke credential
+                    </button>
+                  )}
+
+                  {!credential && !workflow?.hasWebhookCredential && (
+                    <p className="text-[8px] leading-[1.5] text-[#8290a2]">
+                      Generate a credential before activation.
+                    </p>
+                  )}
+                  {webhookError && (
+                    <p
+                      className="m-0 text-[8px] leading-[1.5] text-[#b42332]"
+                      role="alert"
+                    >
+                      {webhookError}
+                    </p>
+                  )}
+                </div>
+              )}
+            </>
           )}
 
           {node.type === "action" && (
@@ -157,11 +307,13 @@ function NodeConfigurationPanel({ node, onChange, onConfigChange, onDelete }) {
                       }
                       value={(config.method || "GET").toUpperCase()}
                     >
-                      {["GET", "POST", "PUT", "PATCH", "DELETE"].map((method) => (
-                        <option key={method} value={method}>
-                          {method}
-                        </option>
-                      ))}
+                      {["GET", "POST", "PUT", "PATCH", "DELETE"].map(
+                        (method) => (
+                          <option key={method} value={method}>
+                            {method}
+                          </option>
+                        ),
+                      )}
                     </select>
                   </label>
                   <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b] max-[760px]:col-span-full">

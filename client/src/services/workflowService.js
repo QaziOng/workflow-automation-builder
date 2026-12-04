@@ -27,3 +27,29 @@ export function deleteWorkflow(id) {
     method: "DELETE",
   });
 }
+
+export function executeWorkflow(id, input) {
+  return apiRequest(`/workflows/${encodeURIComponent(id)}/execute`, {
+    method: "POST",
+    body: input,
+  });
+}
+
+export function createOrRotateWebhookCredential(id) {
+  return apiRequest(`/workflows/${encodeURIComponent(id)}/webhook`, {
+    method: "POST",
+  });
+}
+
+export function setWorkflowActivation(id, active) {
+  return apiRequest(`/workflows/${encodeURIComponent(id)}/activation`, {
+    method: "PATCH",
+    body: { active },
+  });
+}
+
+export function revokeWebhookCredential(id) {
+  return apiRequest(`/workflows/${encodeURIComponent(id)}/webhook`, {
+    method: "DELETE",
+  });
+}
