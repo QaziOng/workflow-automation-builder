@@ -45,15 +45,14 @@ function AuthPage({ mode }) {
     <main className="flex min-h-screen flex-col bg-[radial-gradient(ellipse_at_50%_35%,rgba(223,236,255,0.7),transparent_55%),#f7f9fc] px-[clamp(20px,5vw,72px)] pb-[18px] pt-[26px] text-left text-[#17283f] max-[560px]:px-4 max-[560px]:pb-[14px] max-[560px]:pt-[18px]">
       <header className="mx-auto flex w-full max-w-[1120px] items-center justify-between">
         <Link
-          className="inline-flex items-center gap-[10px] text-[15px] font-bold tracking-[-0.02em] text-[#17283f] no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+          className="mx-2 mb-8 flex items-center gap-2 text-base font-semibold text-[#171717] no-underline max-[760px]:mx-0 max-[760px]:mb-3"
           to="/dashboard"
-          aria-label="Workflow Builder"
         >
           <span
-            className="grid size-[34px] place-items-center rounded-[10px] bg-[linear-gradient(145deg,#5389f0,#315fc2)] text-base text-white shadow-[0_5px_12px_rgba(53,111,224,0.2)]"
             aria-hidden="true"
+            className="grid size-8 place-items-center rounded-lg bg-[#285dc4] text-white"
           >
-            W
+            <WorkflowGlyph />
           </span>
           <span>Workflow Builder</span>
         </Link>
@@ -110,6 +109,27 @@ function AuthPage({ mode }) {
         <span>Build clear processes. Automate the repeatable.</span>
       </footer>
     </main>
+  );
+}
+
+function WorkflowGlyph() {
+  return (
+    <svg
+      aria-hidden="true"
+      fill="none"
+      height="18"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.5"
+      viewBox="0 0 24 24"
+      width="18"
+    >
+      <path d="m7.5 7.5 9 3.5m-9 5.5 9-3.5" />
+      <circle cx="5" cy="6.5" r="2.5" />
+      <circle cx="5" cy="17.5" r="2.5" />
+      <circle cx="19" cy="12" r="2.5" />
+    </svg>
   );
 }
 

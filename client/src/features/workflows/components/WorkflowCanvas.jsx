@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { createContext, useContext, useEffect, useRef } from "react";
 import {
   Background,
   Controls,
@@ -10,6 +10,9 @@ import {
   useReactFlow,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import WorkflowNodeIcon from "./WorkflowNodeIcon.jsx";
+
+const SelectedNodeContext = createContext(null);
 
 const nodeTypes = {
   trigger: TriggerNode,
@@ -25,6 +28,7 @@ function WorkflowCanvas({
   onConnect,
   onAddNode,
   onSelectNode,
+  selectedNodeId,
   canConnect,
   isReady,
 }) {
@@ -60,119 +64,113 @@ function WorkflowCanvas({
       }}
       onDrop={handleDrop}
     >
-      <ReactFlow
-        className="h-full w-full"
-        defaultEdgeOptions={{
-          type: "smoothstep",
-          markerEnd: { type: MarkerType.ArrowClosed },
-        }}
-        edges={edges}
-        isValidConnection={canConnect}
-        nodeTypes={nodeTypes}
-        nodes={nodes}
-        onConnect={onConnect}
-        onEdgesChange={onEdgesChange}
-        onNodeClick={(_event, node) => onSelectNode(node.id)}
-        onNodesChange={onNodesChange}
-        onPaneClick={() => onSelectNode(null)}
-        onSelectionChange={({ nodes: selectedNodes }) =>
-          onSelectNode(selectedNodes[0]?.id || null)
-        }
-        proOptions={{ hideAttribution: false }}
-        snapToGrid
-        snapGrid={[16, 16]}
-      >
-        <Background color="#dce4ef" gap={20} size={1} />
-        <Controls
-          className="overflow-hidden rounded-[7px] border border-[#dfe6ef] shadow-[0_3px_10px_rgba(27,49,77,0.08)]"
-          position="bottom-left"
-        />
-        <MiniMap
-          className="overflow-hidden rounded-lg border border-[#dfe6ef] shadow-[0_3px_10px_rgba(27,49,77,0.08)] max-[760px]:hidden"
-          maskColor="rgba(238, 243, 249, 0.72)"
-          nodeColor={(node) => {
-            if (node.type === "trigger") return "#78a5f1";
-            if (node.type === "condition") return "#a68be8";
-            return "#65b995";
+      <SelectedNodeContext.Provider value={selectedNodeId}>
+        <ReactFlow
+          className="h-full w-full"
+          defaultEdgeOptions={{
+            type: "smoothstep",
+            markerEnd: { type: MarkerType.ArrowClosed },
           }}
-          position="bottom-right"
-        />
-      </ReactFlow>
+          edges={edges}
+          isValidConnection={canConnect}
+          nodeTypes={nodeTypes}
+          nodes={nodes}
+          onConnect={onConnect}
+          onEdgesChange={onEdgesChange}
+          onNodeClick={(_event, node) => onSelectNode(node.id)}
+          onNodesChange={onNodesChange}
+          onPaneClick={() => onSelectNode(null)}
+          onSelectionChange={({ nodes: selectedNodes }) =>
+            onSelectNode(selectedNodes[0]?.id || null)
+          }
+          proOptions={{ hideAttribution: false }}
+          snapToGrid
+          snapGrid={[16, 16]}
+        >
+          <Background color="#e5e5e7" gap={24} size={1} />
+          <Controls
+            className="overflow-hidden rounded-lg border border-[#e5e5e7] shadow-sm"
+            position="bottom-left"
+          />
+          <MiniMap
+            className="overflow-hidden rounded-lg border border-[#e5e5e7] shadow-sm max-[760px]:hidden"
+            // maskColor="rgba(244, 244, 245, 0.72)"
+            // nodeColor="#285dc4"
+            nodeColor={(node) => (node.selected ? "#38BDF8" : "#2563EB")}
+            maskColor="rgba(0, 0, 0, 0.6)"
+            position="bottom-right"
+          />
+        </ReactFlow>
+      </SelectedNodeContext.Provider>
     </div>
   );
 }
 
 function TriggerNode(props) {
-  return <NodeCard {...props} kind="trigger" title="TRIGGER" />;
+  return <NodeCard {...props} kind="trigger" title="Trigger" />;
 }
 
 function ActionNode(props) {
-  return <NodeCard {...props} kind="action" title="ACTION" />;
+  return <NodeCard {...props} kind="action" title="Action" />;
 }
 
 function ConditionNode(props) {
-  return <NodeCard {...props} kind="condition" title="CONDITION" />;
+  return <NodeCard {...props} kind="condition" title="Condition" />;
 }
 
-function NodeCard({ data, selected, kind, title }) {
+function NodeCard({ data, id, selected, kind, title }) {
+  const { deleteElements } = useReactFlow();
+  const selectedNodeId = useContext(SelectedNodeContext);
+  const isSelected = selected || id === selectedNodeId;
   const config = data.config || {};
-  const kindClasses =
-    kind === "trigger"
-      ? "border-t-[#5d8de3]"
-      : kind === "action"
-        ? "border-t-[#50a47a]"
-        : "border-t-[#8b70cf]";
-  const iconClasses =
-    kind === "trigger"
-      ? "bg-[#eaf1ff] text-[#356fe0]"
-      : kind === "action"
-        ? "bg-[#e9f7ef] text-[#24784e]"
-        : "bg-[#f1ecff] text-[#7653be]";
   const handleStyle = {
-    width: 9,
-    height: 9,
+    width: 10,
+    height: 10,
     borderWidth: 2,
-    borderColor:
-      kind === "trigger"
-        ? "#5d8de3"
-        : kind === "condition"
-          ? "#8b70cf"
-          : "#8095b3",
+    borderColor: "#285dc4",
     backgroundColor: "#fff",
   };
 
   return (
     <div
-      className={`relative min-w-[188px] rounded-[10px] border border-[#dfe6ef] border-t-[3px] bg-white p-3 shadow-[0_5px_16px_rgba(37,58,86,0.09)] transition-[border-color,box-shadow] duration-[120ms] ${kindClasses} motion-reduce:transition-none ${
-        selected
-          ? "border-[#5584dc] shadow-[0_0_0_3px_rgba(53,111,224,0.14),0_7px_18px_rgba(37,58,86,0.1)]"
+      className={`group relative min-w-[200px] rounded-xl border-2 border-[#e5e5e7] bg-white p-4 shadow-[0_1px_3px_rgba(23,23,23,0.08)] transition-[background-color,border-color,box-shadow] duration-[120ms] motion-reduce:transition-none ${
+        isSelected
+          ? // ? "border-[#285dc4] bg-[#eff6ff] ring-4 ring-[#285dc4]/35 shadow-[0_0_0_1px_rgba(40,93,196,0.2),0_4px_12px_rgba(23,23,23,0.12)]"
+            "border-2 border-blue-600 bg-blue-300 ring-4 ring-[#285dc4]/35 shadow-[0_0_0_1px_rgba(40,93,196,0.2),0_4px_12px_rgba(23,23,23,0.12)]"
           : ""
       }`}
     >
+      <button
+        aria-label={`Delete ${data.label || title.toLowerCase()} node`}
+        className="nodrag nopan pointer-events-none absolute -right-2 -top-2 z-10 grid size-6 place-items-center rounded-full border border-[#e5e5e7] bg-white text-[15px] leading-none text-[#b42332] opacity-0 shadow-sm transition-opacity hover:bg-[#fef2f2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b42332] group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
+        onClick={(event) => {
+          event.stopPropagation();
+          void deleteElements({ nodes: [{ id }] });
+        }}
+        type="button"
+      >
+        ×
+      </button>
       {kind !== "trigger" && (
         <Handle position={Position.Top} style={handleStyle} type="target" />
       )}
-      <div className="flex items-center gap-[10px]">
-        <span
-          className={`grid size-[31px] shrink-0 place-items-center rounded-lg text-[15px] ${iconClasses}`}
-        >
-          {kind === "trigger" ? "⚡" : kind === "condition" ? "◇" : "↗"}
+      <div className="flex items-center gap-3">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#f4f4f5] text-[#525252]">
+          <WorkflowNodeIcon type={kind} />
         </span>
-        <span className="grid min-w-0 gap-[3px]">
-          <small className="text-[8px] font-bold tracking-[0.1em] text-[#8997a9]">
-            {title}
-          </small>
-          <strong className="truncate text-[11px] font-bold text-[#2b3c53]">
+        <span className="grid min-w-0 gap-1">
+          <small className="text-xs font-medium text-[#737373]">{title}</small>
+          <strong className="truncate text-sm font-medium text-[#171717]">
             {data.label || title}
           </strong>
-          <span className="truncate text-[9px] text-[#8290a2]">
+          <span className="truncate text-xs text-[#525252]">
             {nodeSummary(kind, config)}
           </span>
         </span>
       </div>
       {kind === "condition" ? (
-        <div className="relative -mx-[2px] -mb-[5px] mt-[6px] h-[22px]">
-          <span className="absolute left-[18%] top-[5px] text-[8px] text-[#77869a]">
+        <div className="relative -mx-1 -mb-1 mt-2 h-6">
+          <span className="absolute left-[18%] top-1 text-xs text-[#737373]">
             True
           </span>
           <Handle
@@ -181,7 +179,7 @@ function NodeCard({ data, selected, kind, title }) {
             style={{ ...handleStyle, left: "30%" }}
             type="source"
           />
-          <span className="absolute right-[16%] top-[5px] text-[8px] text-[#77869a]">
+          <span className="absolute right-[16%] top-1 text-xs text-[#737373]">
             False
           </span>
           <Handle

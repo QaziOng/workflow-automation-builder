@@ -28,27 +28,24 @@ function NodeConfigurationPanel({
   return (
     <aside
       aria-label="Node configuration"
-      className="min-w-0 border-l border-[#e1e8f0] bg-white px-4 py-[22px] max-[950px]:px-3 max-[760px]:border-l-0 max-[760px]:border-t max-[760px]:px-4 max-[760px]:pb-6 max-[760px]:pt-[18px]"
+      className="min-h-0 min-w-0 overflow-y-auto overscroll-contain border-l border-[#e5e5e7] bg-white px-4 py-6 max-[950px]:px-4 max-[760px]:border-l-0 max-[760px]:border-t max-[760px]:px-4 max-[760px]:pb-6 max-[760px]:pt-6"
     >
       <div>
-        <p className="m-0 text-[9px] font-bold tracking-[0.13em] text-[#8c9aad]">
-          CONFIGURE
-        </p>
-        <h2 className="mt-1 text-sm font-bold text-[#2b3c53]">Node settings</h2>
+        <p className="m-0 text-xs text-[#737373]">Configure</p>
+        <h2 className="mt-1 text-base font-medium text-[#171717]">
+          Node settings
+        </h2>
       </div>
 
       {!node ? (
-        <div className="grid min-h-[170px] content-center justify-items-center gap-[10px] text-center text-[#9aa7b7]">
-          <span aria-hidden="true" className="text-[27px] text-[#8da1bd]">
-            ◎
-          </span>
-          <p className="max-w-[180px] text-[10px] leading-[1.5]">
+        <div className="grid min-h-[170px] content-center justify-items-center gap-3 text-center text-[#737373]">
+          <p className="max-w-[180px] text-[13px] leading-[1.5]">
             Select a node on the canvas to edit its details.
           </p>
         </div>
       ) : (
-        <div className="mt-[18px] grid gap-[15px] max-[760px]:grid-cols-2">
-          <p className="m-0 rounded-md bg-[#f4f7fb] px-[9px] py-[7px] text-[10px] font-semibold text-[#61728a] max-[760px]:col-span-full">
+        <div className="mt-6 grid gap-4 max-[760px]:grid-cols-2">
+          <p className="m-0 rounded-lg bg-[#f4f4f5] px-3 py-2 text-[13px] font-medium text-[#525252] max-[760px]:col-span-full">
             {node.type === "trigger"
               ? "Trigger node"
               : node.type === "condition"
@@ -56,10 +53,10 @@ function NodeConfigurationPanel({
                 : "Action node"}
           </p>
 
-          <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
+          <label className="grid gap-2 text-[13px] font-medium text-[#525252]">
             <span>Label</span>
             <input
-              className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+              className="min-h-10 w-full rounded-lg border border-[#d4d4d8] bg-white px-3 py-2 text-[13px] font-normal text-[#404040] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
               maxLength={100}
               onChange={(event) => onChange("label", event.target.value)}
               value={node.data.label || ""}
@@ -68,10 +65,10 @@ function NodeConfigurationPanel({
 
           {node.type === "trigger" && (
             <>
-              <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
+              <label className="grid gap-2 text-[13px] font-medium text-[#525252]">
                 <span>Trigger type</span>
                 <select
-                  className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                  className="min-h-10 w-full rounded-lg border border-[#d4d4d8] bg-white px-3 py-2 text-[13px] font-normal text-[#404040] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                   onChange={(event) =>
                     onConfigChange("triggerType", event.target.value)
                   }
@@ -84,13 +81,13 @@ function NodeConfigurationPanel({
               </label>
 
               {(config.triggerType || "manual") === "manual" && (
-                <p className="rounded-md bg-[#f4f7fb] px-[9px] py-2 text-[9px] leading-[1.5] text-[#61728a] max-[760px]:col-span-full">
+                <p className="rounded-lg bg-[#f4f4f5] px-3 py-2 text-xs leading-[1.5] text-[#525252] max-[760px]:col-span-full">
                   Start this workflow with the Run Workflow control.
                 </p>
               )}
 
               {(config.triggerType || "manual") === "schedule" && (
-                <p className="rounded-md border border-[#f0dfb5] bg-[#fff9e9] px-[9px] py-2 text-[9px] leading-[1.5] text-[#8a651c] max-[760px]:col-span-full">
+                <p className="rounded-lg border border-[#f0dfb5] bg-[#fff9e9] px-3 py-2 text-xs leading-[1.5] text-[#8a651c] max-[760px]:col-span-full">
                   Schedule triggers are not supported yet. This workflow will
                   not execute on a schedule.
                 </p>
@@ -98,33 +95,33 @@ function NodeConfigurationPanel({
 
               {(config.triggerType || "manual") === "webhook" && (
                 <div className="grid gap-2 max-[760px]:col-span-full">
-                  <div className="rounded-md border border-[#dfe6ef] p-2">
+                  <div className="rounded-lg border border-[#e5e5e7] p-2">
                     <div className="mb-2 flex items-center justify-between gap-2">
-                      <strong className="text-[9px] text-[#53647b]">
+                      <strong className="text-xs text-[#525252]">
                         Webhook
                       </strong>
                       <span
-                        className={`rounded-full px-2 py-1 text-[8px] font-bold ${workflow?.active ? "bg-[#e9f7ef] text-[#24784e]" : "bg-[#edf1f6] text-[#6b7b90]"}`}
+                        className={`rounded-md px-2 py-1 text-xs font-medium ${workflow?.active ? "bg-[#e9f7ef] text-[#24784e]" : "bg-[#f4f4f5] text-[#525252]"}`}
                       >
                         {workflow?.active ? "Active" : "Inactive"}
                       </span>
                     </div>
 
-                    <label className="grid gap-1 text-[9px] font-semibold text-[#53647b]">
+                    <label className="grid gap-1 text-xs font-medium text-[#525252]">
                       <span>Endpoint</span>
-                      <span className="break-all rounded border border-[#e1e8f0] bg-[#f8fafc] px-2 py-[7px] font-mono font-normal text-[#34445a]">
+                      <span className="break-all rounded border border-[#e5e5e7] bg-[#f4f4f5] px-2 py-2 font-mono font-normal text-[#404040]">
                         {webhookUrl}
                       </span>
                     </label>
                     <button
-                      className="mt-2 min-h-7 w-full rounded-md border border-[#dce4ed] bg-white text-[9px] font-semibold text-[#53647b] hover:bg-[#f7f9fc] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="mt-2 min-h-9 w-full rounded-lg border border-[#d4d4d8] bg-white text-xs font-medium text-[#525252] hover:bg-[#f4f4f5] disabled:cursor-not-allowed disabled:opacity-50"
                       onClick={() => onCopy(webhookUrl, "Webhook URL copied")}
                       type="button"
                     >
                       Copy endpoint
                     </button>
 
-                    <p className="mt-2 text-[8px] leading-[1.5] text-[#8290a2]">
+                    <p className="mt-2 text-xs leading-[1.5] text-[#737373]">
                       Send{" "}
                       <strong>Authorization: Bearer &lt;credential&gt;</strong>,{" "}
                       <strong>Content-Type: application/json</strong>, and a
@@ -133,16 +130,16 @@ function NodeConfigurationPanel({
                   </div>
 
                   {credential && (
-                    <div className="grid gap-2 rounded-md border border-[#f0dfb5] bg-[#fff9e9] p-2">
-                      <p className="m-0 text-[8px] leading-[1.5] text-[#805f1c]">
+                    <div className="grid gap-2 rounded-lg border border-[#f0dfb5] bg-[#fff9e9] p-2">
+                      <p className="m-0 text-xs leading-[1.5] text-[#805f1c]">
                         Copy this credential now. It is only returned once;
                         losing it requires generating a replacement.
                       </p>
-                      <span className="break-all rounded border border-[#eadcae] bg-white px-2 py-[7px] font-mono text-[8px] text-[#34445a]">
+                      <span className="break-all rounded border border-[#eadcae] bg-white px-2 py-2 font-mono text-xs text-[#404040]">
                         {credential}
                       </span>
                       <button
-                        className="min-h-7 rounded-md border border-[#d4bd7f] bg-white text-[9px] font-semibold text-[#805f1c]"
+                        className="min-h-9 rounded-lg border border-[#d4bd7f] bg-white text-xs font-medium text-[#805f1c]"
                         onClick={() =>
                           onCopy(credential, "Webhook credential copied")
                         }
@@ -154,7 +151,7 @@ function NodeConfigurationPanel({
                   )}
 
                   <button
-                    className="min-h-8 rounded-md border border-[#dce4ed] bg-white text-[9px] font-semibold text-[#53647b] hover:bg-[#f7f9fc] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="min-h-9 rounded-lg border border-[#d4d4d8] bg-white text-xs font-medium text-[#525252] hover:bg-[#f4f4f5] disabled:cursor-not-allowed disabled:opacity-50"
                     disabled={webhookBusy}
                     onClick={onGenerateCredential}
                     type="button"
@@ -168,7 +165,7 @@ function NodeConfigurationPanel({
 
                   {workflow?.active ? (
                     <button
-                      className="min-h-8 rounded-md border border-[#f0d2d5] bg-white text-[9px] font-semibold text-[#b42332] hover:bg-[#fff5f5] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="min-h-9 rounded-lg border border-[#f0d2d5] bg-white text-xs font-medium text-[#b42332] hover:bg-[#fff5f5] disabled:cursor-not-allowed disabled:opacity-50"
                       disabled={webhookBusy}
                       onClick={onDeactivate}
                       type="button"
@@ -177,7 +174,7 @@ function NodeConfigurationPanel({
                     </button>
                   ) : (
                     <button
-                      className="min-h-8 rounded-md border-0 bg-[#356fe0] text-[9px] font-semibold text-white hover:bg-[#285dc4] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="min-h-9 rounded-lg border border-transparent bg-[#285dc4] text-xs font-medium text-white hover:bg-[#214eaa] disabled:cursor-not-allowed disabled:opacity-50"
                       disabled={
                         webhookBusy ||
                         (!credential && !workflow?.hasWebhookCredential)
@@ -191,7 +188,7 @@ function NodeConfigurationPanel({
 
                   {workflow?.hasWebhookCredential && (
                     <button
-                      className="min-h-8 rounded-md border border-[#f0d2d5] bg-white text-[9px] font-semibold text-[#b42332] hover:bg-[#fff5f5] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="min-h-9 rounded-lg border border-[#f0d2d5] bg-white text-xs font-medium text-[#b42332] hover:bg-[#fff5f5] disabled:cursor-not-allowed disabled:opacity-50"
                       disabled={webhookBusy}
                       onClick={onRevokeCredential}
                       type="button"
@@ -201,13 +198,13 @@ function NodeConfigurationPanel({
                   )}
 
                   {!credential && !workflow?.hasWebhookCredential && (
-                    <p className="text-[8px] leading-[1.5] text-[#8290a2]">
+                    <p className="text-xs leading-[1.5] text-[#737373]">
                       Generate a credential before activation.
                     </p>
                   )}
                   {webhookError && (
                     <p
-                      className="m-0 text-[8px] leading-[1.5] text-[#b42332]"
+                      className="m-0 text-xs leading-[1.5] text-[#b42332]"
                       role="alert"
                     >
                       {webhookError}
@@ -220,10 +217,10 @@ function NodeConfigurationPanel({
 
           {node.type === "action" && (
             <>
-              <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
+              <label className="grid gap-2 text-[13px] font-medium text-[#525252]">
                 <span>Action type</span>
                 <select
-                  className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                  className="min-h-10 w-full rounded-lg border border-[#d4d4d8] bg-white px-3 py-2 text-[13px] font-normal text-[#404040] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                   onChange={(event) =>
                     onConfigChange("actionType", event.target.value)
                   }
@@ -234,10 +231,10 @@ function NodeConfigurationPanel({
                   <option value="delay">Delay</option>
                 </select>
               </label>
-              <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
+              <label className="grid gap-2 text-[13px] font-medium text-[#525252]">
                 <span>Notes</span>
                 <textarea
-                  className="min-h-[35px] w-full resize-y rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal leading-[1.45] text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                  className="min-h-10 w-full resize-y rounded-lg border border-[#d4d4d8] bg-white px-3 py-2 text-[13px] font-normal leading-[1.45] text-[#404040] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                   maxLength={1000}
                   onChange={(event) =>
                     onConfigChange("notes", event.target.value)
@@ -250,10 +247,10 @@ function NodeConfigurationPanel({
 
               {(config.actionType || "email") === "email" && (
                 <>
-                  <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
+                  <label className="grid gap-2 text-[13px] font-medium text-[#525252]">
                     <span>Recipient</span>
                     <input
-                      className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                      className="min-h-10 w-full rounded-lg border border-[#d4d4d8] bg-white px-3 py-2 text-[13px] font-normal text-[#404040] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                       onChange={(event) =>
                         onConfigChange("recipient", event.target.value)
                       }
@@ -261,20 +258,20 @@ function NodeConfigurationPanel({
                       value={config.recipient || ""}
                     />
                   </label>
-                  <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
+                  <label className="grid gap-2 text-[13px] font-medium text-[#525252]">
                     <span>Subject</span>
                     <input
-                      className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                      className="min-h-10 w-full rounded-lg border border-[#d4d4d8] bg-white px-3 py-2 text-[13px] font-normal text-[#404040] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                       onChange={(event) =>
                         onConfigChange("subject", event.target.value)
                       }
                       value={config.subject || ""}
                     />
                   </label>
-                  <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b] max-[760px]:col-span-full">
+                  <label className="grid gap-2 text-[13px] font-medium text-[#525252] max-[760px]:col-span-full">
                     <span>Body</span>
                     <textarea
-                      className="min-h-[70px] w-full resize-y rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal leading-[1.45] text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                      className="min-h-[72px] w-full resize-y rounded-lg border border-[#d4d4d8] bg-white px-3 py-2 text-[13px] font-normal leading-[1.45] text-[#404040] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                       onChange={(event) =>
                         onConfigChange("body", event.target.value)
                       }
@@ -287,10 +284,10 @@ function NodeConfigurationPanel({
 
               {config.actionType === "apiRequest" && (
                 <>
-                  <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b] max-[760px]:col-span-full">
+                  <label className="grid gap-2 text-[13px] font-medium text-[#525252] max-[760px]:col-span-full">
                     <span>URL</span>
                     <input
-                      className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                      className="min-h-10 w-full rounded-lg border border-[#d4d4d8] bg-white px-3 py-2 text-[13px] font-normal text-[#404040] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                       onChange={(event) =>
                         onConfigChange("url", event.target.value)
                       }
@@ -298,10 +295,10 @@ function NodeConfigurationPanel({
                       value={config.url || ""}
                     />
                   </label>
-                  <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
+                  <label className="grid gap-2 text-[13px] font-medium text-[#525252]">
                     <span>Method</span>
                     <select
-                      className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                      className="min-h-10 w-full rounded-lg border border-[#d4d4d8] bg-white px-3 py-2 text-[13px] font-normal text-[#404040] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                       onChange={(event) =>
                         onConfigChange("method", event.target.value)
                       }
@@ -316,10 +313,10 @@ function NodeConfigurationPanel({
                       )}
                     </select>
                   </label>
-                  <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b] max-[760px]:col-span-full">
+                  <label className="grid gap-2 text-[13px] font-medium text-[#525252] max-[760px]:col-span-full">
                     <span>Headers (JSON)</span>
                     <textarea
-                      className="min-h-[60px] w-full resize-y rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 font-mono text-[10px] font-normal leading-[1.45] text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                      className="min-h-16 w-full resize-y rounded-lg border border-[#d4d4d8] bg-white px-3 py-2 font-mono text-[13px] font-normal leading-[1.45] text-[#404040] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                       onChange={(event) => {
                         try {
                           onConfigChange(
@@ -339,10 +336,10 @@ function NodeConfigurationPanel({
                       }
                     />
                   </label>
-                  <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b] max-[760px]:col-span-full">
+                  <label className="grid gap-2 text-[13px] font-medium text-[#525252] max-[760px]:col-span-full">
                     <span>Body (JSON or text)</span>
                     <textarea
-                      className="min-h-[70px] w-full resize-y rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 font-mono text-[10px] font-normal leading-[1.45] text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                      className="min-h-[72px] w-full resize-y rounded-lg border border-[#d4d4d8] bg-white px-3 py-2 font-mono text-[13px] font-normal leading-[1.45] text-[#404040] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                       onChange={(event) => {
                         const value = event.target.value;
                         try {
@@ -365,10 +362,10 @@ function NodeConfigurationPanel({
 
               {config.actionType === "delay" && (
                 <>
-                  <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
+                  <label className="grid gap-2 text-[13px] font-medium text-[#525252]">
                     <span>Duration</span>
                     <input
-                      className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                      className="min-h-10 w-full rounded-lg border border-[#d4d4d8] bg-white px-3 py-2 text-[13px] font-normal text-[#404040] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                       min="0"
                       onChange={(event) =>
                         onConfigChange(
@@ -382,10 +379,10 @@ function NodeConfigurationPanel({
                       value={config.duration ?? ""}
                     />
                   </label>
-                  <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
+                  <label className="grid gap-2 text-[13px] font-medium text-[#525252]">
                     <span>Unit</span>
                     <select
-                      className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                      className="min-h-10 w-full rounded-lg border border-[#d4d4d8] bg-white px-3 py-2 text-[13px] font-normal text-[#404040] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                       onChange={(event) =>
                         onConfigChange("unit", event.target.value)
                       }
@@ -403,10 +400,10 @@ function NodeConfigurationPanel({
 
           {node.type === "condition" && (
             <>
-              <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
+              <label className="grid gap-2 text-[13px] font-medium text-[#525252]">
                 <span>Field</span>
                 <input
-                  className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                  className="min-h-10 w-full rounded-lg border border-[#d4d4d8] bg-white px-3 py-2 text-[13px] font-normal text-[#404040] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                   maxLength={200}
                   onChange={(event) =>
                     onConfigChange("field", event.target.value)
@@ -415,10 +412,10 @@ function NodeConfigurationPanel({
                   value={config.field || ""}
                 />
               </label>
-              <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
+              <label className="grid gap-2 text-[13px] font-medium text-[#525252]">
                 <span>Operator</span>
                 <select
-                  className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                  className="min-h-10 w-full rounded-lg border border-[#d4d4d8] bg-white px-3 py-2 text-[13px] font-normal text-[#404040] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                   onChange={(event) =>
                     onConfigChange("operator", event.target.value)
                   }
@@ -431,10 +428,10 @@ function NodeConfigurationPanel({
                   ))}
                 </select>
               </label>
-              <label className="grid gap-[6px] text-[10px] font-semibold text-[#53647b]">
+              <label className="grid gap-2 text-[13px] font-medium text-[#525252]">
                 <span>Value</span>
                 <input
-                  className="min-h-[35px] w-full rounded-md border border-[#dce4ed] bg-white px-[9px] py-2 text-[10px] font-normal text-[#34445a] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                  className="min-h-10 w-full rounded-lg border border-[#d4d4d8] bg-white px-3 py-2 text-[13px] font-normal text-[#404040] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                   maxLength={500}
                   onChange={(event) =>
                     onConfigChange("value", event.target.value)
@@ -442,14 +439,14 @@ function NodeConfigurationPanel({
                   value={config.value || ""}
                 />
               </label>
-              <p className="-mt-[5px] text-[9px] leading-[1.45] text-[#8290a2] max-[760px]:col-span-full">
+              <p className="mt-0 text-xs leading-[1.5] text-[#737373] max-[760px]:col-span-full">
                 True and false outputs can each connect to one node.
               </p>
             </>
           )}
 
           <button
-            className="mt-[6px] min-h-[34px] rounded-md border border-[#f0d2d5] bg-white text-[10px] font-semibold text-[#b42332] hover:bg-[#fff5f5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b42332] max-[760px]:col-span-full"
+            className="mt-2 min-h-9 rounded-lg border border-[#f0d2d5] bg-white text-[13px] font-medium text-[#b42332] hover:bg-[#fff5f5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b42332] max-[760px]:col-span-full"
             onClick={onDelete}
             type="button"
           >

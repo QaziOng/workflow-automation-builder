@@ -28,7 +28,10 @@ function AccountPage() {
 
   useEffect(() => {
     if (cooldown <= 0) return undefined;
-    const timer = window.setTimeout(() => setCooldown((value) => value - 1), 1000);
+    const timer = window.setTimeout(
+      () => setCooldown((value) => value - 1),
+      1000,
+    );
     return () => window.clearTimeout(timer);
   }, [cooldown]);
 
@@ -84,7 +87,9 @@ function AccountPage() {
       await authService.resendEmailVerification();
       setCooldown(60);
     } catch (resendError) {
-      setError(resendError.message || "Unable to resend the verification code.");
+      setError(
+        resendError.message || "Unable to resend the verification code.",
+      );
     } finally {
       setIsBusy(false);
     }
@@ -240,13 +245,19 @@ function AccountPage() {
             <p className="mb-2 text-[10px] font-bold tracking-[0.13em] text-[#929fb0]">
               EMAIL VERIFICATION
             </p>
-            <h2 className="mb-5 text-[21px] font-medium" id="verification-title">
+            <h2
+              className="mb-5 text-[21px] font-medium"
+              id="verification-title"
+            >
               {step === "email" ? "Verify your account" : "Enter your code"}
             </h2>
 
             {step === "email" ? (
               <form className="grid gap-[10px]" onSubmit={requestCode}>
-                <label className="text-xs font-semibold" htmlFor="verification-email">
+                <label
+                  className="text-xs font-semibold"
+                  htmlFor="verification-email"
+                >
                   Email address
                 </label>
                 <input
@@ -273,8 +284,13 @@ function AccountPage() {
               </form>
             ) : (
               <form className="grid gap-[10px]" onSubmit={submitCode}>
-                <p>Enter the six-digit code sent to <strong>{email}</strong>.</p>
-                <label className="text-xs font-semibold" htmlFor="verification-code">
+                <p>
+                  Enter the six-digit code sent to <strong>{email}</strong>.
+                </p>
+                <label
+                  className="text-xs font-semibold"
+                  htmlFor="verification-code"
+                >
                   Verification code
                 </label>
                 <input
@@ -286,7 +302,9 @@ function AccountPage() {
                   className="min-h-[42px] w-full rounded-[7px] border border-[#d5dfeb] px-3 py-[10px] text-sm outline-none focus:border-[#356fe0] focus:ring-2 focus:ring-[#356fe0]/20"
                   required
                   value={code}
-                  onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                  onChange={(event) =>
+                    setCode(event.target.value.replace(/\D/g, "").slice(0, 6))
+                  }
                 />
                 {error && (
                   <p className="m-0 text-[11px] text-[#b42332]" role="alert">
