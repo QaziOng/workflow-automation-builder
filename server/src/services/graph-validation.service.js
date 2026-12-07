@@ -1,7 +1,7 @@
 import { httpError } from "../utils/http-error.js";
 
 const supportedNodeTypes = new Set(["trigger", "action", "condition"]);
-const supportedTriggerTypes = new Set(["manual", "webhook"]);
+const supportedTriggerTypes = new Set(["manual", "webhook", "schedule"]);
 const validId = /^[^\s\u0000-\u001f\u007f]{1,128}$/u;
 const unsafeIds = new Set(["__proto__", "prototype", "constructor"]);
 
@@ -61,14 +61,8 @@ export function validateWorkflowGraph(workflow) {
   if (!isRecord(triggerConfig) || typeof triggerConfig.triggerType !== "string") {
     invalidGraph("Trigger configuration must specify a trigger type");
   }
-  if (triggerConfig.triggerType === "schedule") {
-    invalidGraph(
-      "Schedule triggers cannot execute in this milestone",
-      "UNSUPPORTED_TRIGGER_TYPE",
-    );
-  }
   if (!supportedTriggerTypes.has(triggerConfig.triggerType)) {
-    invalidGraph("Trigger type must be manual or webhook");
+    invalidGraph("Trigger type must be manual, webhook, or schedule");
   }
 
   const edgeIds = new Set();

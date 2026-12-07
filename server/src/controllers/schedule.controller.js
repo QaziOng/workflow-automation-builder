@@ -2,6 +2,7 @@ import Schedule from "../models/schedule.model.js";
 import Workflow from "../models/workflow.model.js";
 import { httpError } from "../utils/http-error.js";
 import { calculateNextRun } from "../services/schedule-recurrence.service.js";
+import { validateWorkflowGraph } from "../services/graph-validation.service.js";
 
 function validateObjectId(id, code, message) {
   if (!/^[a-f\d]{24}$/i.test(id)) {
@@ -57,6 +58,22 @@ function scheduleData(body, workflow, now = new Date()) {
 
 export async function createSchedule(req, res) {
   const workflow = await findOwnedWorkflow(req);
+  try {
+    const graph = validateWorkflowGraph(workflow);
+    if (graph.triggerType !== "schedule") {
+      throw httpError(
+        400,
+        "INVALID_SCHEDULE_TRIGGER",
+        "Workflow must contain a Schedule trigger",
+      );
+    }
+  } catch (error) {
+    throw httpError(
+      400,
+      error.code || "INVALID_WORKFLOW_GRAPH",
+      "Workflow graph must contain one valid Schedule trigger",
+    );
+  }
   const data = scheduleData(req.validatedBody, workflow);
   let nextRunAt;
   try {
@@ -67,6 +84,7 @@ export async function createSchedule(req, res) {
 
   const schedule = await Schedule.create({
     ...data,
+    status: data.active ? "active" : "paused",
     nextRunAt,
   });
   return res.status(201).json({ data: schedule });
@@ -161,6 +179,13 @@ export async function updateSchedule(req, res) {
       schedule.set(key, value);
     }
   }
+  if (recurrenceChanged) {
+    schedule.version = (schedule.version || 1) + 1;
+    schedule.claimedBy = null;
+    schedule.claimToken = null;
+    schedule.claimedAt = null;
+    schedule.leaseExpiresAt = null;
+  }
   if (Object.hasOwn(generalUpdates, "oneTimeAt")) {
     schedule.oneTimeAt = new Date(generalUpdates.oneTimeAt);
   }
@@ -179,11 +204,17 @@ export async function deleteSchedule(req, res) {
     "SCHEDULE_NOT_FOUND",
     "Schedule not found",
   );
-  const schedule = await Schedule.findOneAndDelete({
+  const schedule = await Schedule.findOneAndUpdate({
     _id: req.params.scheduleId,
     workflowId: req.params.id,
     ownerId: req.user._id,
-  });
+  }, {
+    $set: {
+      status: "cancelled",
+      active: false,
+      pauseReason: null,
+    },
+  }, { returnDocument: "after" });
   if (!schedule) {
     throw scheduleNotFound();
   }
@@ -197,17 +228,80 @@ export async function setScheduleActivation(req, res) {
     "SCHEDULE_NOT_FOUND",
     "Schedule not found",
   );
+  const current = await Schedule.findOne({
+    _id: req.params.scheduleId,
+    workflowId: req.params.id,
+    ownerId: req.user._id,
+  });
+  if (!current) {
+    throw scheduleNotFound();
+  }
+  let nextRunAt;
+  if (req.validatedBody.active) {
+    try {
+      nextRunAt = calculateNextRun(current, new Date());
+    } catch (error) {
+      scheduleError(error);
+    }
+  }
   const schedule = await Schedule.findOneAndUpdate(
     {
       _id: req.params.scheduleId,
       workflowId: req.params.id,
       ownerId: req.user._id,
     },
-    { $set: { active: req.validatedBody.active } },
+    {
+      $set: {
+        active: req.validatedBody.active,
+        status: req.validatedBody.active ? "active" : "paused",
+        pauseReason: req.validatedBody.active ? null : "Paused by operator",
+        ...(req.validatedBody.active ? { nextRunAt } : {}),
+      },
+    },
     { returnDocument: "after", runValidators: true },
   );
   if (!schedule) {
     throw scheduleNotFound();
   }
+  return res.status(200).json({ data: schedule });
+}
+
+async function changeScheduleLifecycle(req, status) {
+  await findOwnedWorkflow(req);
+  validateObjectId(
+    req.params.scheduleId,
+    "SCHEDULE_NOT_FOUND",
+    "Schedule not found",
+  );
+  const schedule = await Schedule.findOne({
+    _id: req.params.scheduleId,
+    workflowId: req.params.id,
+    ownerId: req.user._id,
+  });
+  if (!schedule) {
+    throw scheduleNotFound();
+  }
+  if (status === "active") {
+    try {
+      schedule.nextRunAt = calculateNextRun(schedule, new Date());
+    } catch (error) {
+      scheduleError(error);
+    }
+  }
+  schedule.status = status;
+  schedule.active = status === "active";
+  schedule.pauseReason =
+    status === "paused" ? "Paused by operator" : null;
+  await schedule.save();
+  return schedule;
+}
+
+export async function pauseSchedule(req, res) {
+  const schedule = await changeScheduleLifecycle(req, "paused");
+  return res.status(200).json({ data: schedule });
+}
+
+export async function resumeSchedule(req, res) {
+  const schedule = await changeScheduleLifecycle(req, "active");
   return res.status(200).json({ data: schedule });
 }

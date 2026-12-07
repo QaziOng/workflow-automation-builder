@@ -13,6 +13,8 @@ import Schedule from "../src/models/schedule.model.js";
 import User from "../src/models/user.model.js";
 import Workflow from "../src/models/workflow.model.js";
 import EmailVerification from "../src/models/email-verification.model.js";
+import ScheduledOccurrence from "../src/models/scheduled-occurrence.model.js";
+import WorkflowExecutionLock from "../src/models/workflow-execution-lock.model.js";
 import {
   generateChallengeReference,
   getOtpExpiry,
@@ -23,6 +25,12 @@ import {
   calculateNextRun,
   validateIanaTimezone,
 } from "../src/services/schedule-recurrence.service.js";
+import {
+  acquireWorkflowLock,
+  claimSchedule,
+  releaseWorkflowLock,
+  renewWorkflowLock,
+} from "../src/services/scheduler.service.js";
 
 const clientOrigin = process.env.CLIENT_ORIGIN || "http://localhost:5173";
 const testMongoUri =
@@ -42,6 +50,8 @@ before(async () => {
       Workflow.init(),
       Execution.init(),
       Schedule.init(),
+      ScheduledOccurrence.init(),
+      WorkflowExecutionLock.init(),
     ]);
     await EmailVerification.createIndexes();
   } catch {
@@ -58,6 +68,8 @@ beforeEach(async () => {
     Execution.deleteMany({}),
     EmailVerification.deleteMany({}),
     Schedule.deleteMany({}),
+    ScheduledOccurrence.deleteMany({}),
+    WorkflowExecutionLock.deleteMany({}),
   ]);
 });
 
@@ -91,6 +103,22 @@ async function authenticatedAgent(email) {
     .send({ email, password: testPassword });
   assert.equal(response.status, 200);
   return agent;
+}
+
+async function saveScheduleWorkflowGraph(agent, workflowId) {
+  return agent
+    .patch(`/api/workflows/${workflowId}`)
+    .set("Origin", clientOrigin)
+    .send({
+      nodes: [
+        {
+          id: "trigger",
+          type: "trigger",
+          data: { label: "Schedule", config: { triggerType: "schedule" } },
+        },
+      ],
+      edges: [],
+    });
 }
 
 async function createLoginChallenge(email, otp, overrides = {}) {
@@ -1085,6 +1113,7 @@ test("creates multiple independent schedules and enforces schedule ownership", a
     .send({ name: "Scheduled workflow" });
   const workflowId = workflow.body.data._id;
   const future = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  await saveScheduleWorkflowGraph(owner, workflowId);
 
   const oneTime = await owner
     .post(`/api/workflows/${workflowId}/schedules`)
@@ -1134,6 +1163,7 @@ test("updates activates and deletes schedules independently of workflow activati
     .set("Origin", clientOrigin)
     .send({ name: "Lifecycle workflow" });
   const workflowId = workflow.body.data._id;
+  await saveScheduleWorkflowGraph(owner, workflowId);
 
   const created = await owner
     .post(`/api/workflows/${workflowId}/schedules`)
@@ -1169,7 +1199,126 @@ test("updates activates and deletes schedules independently of workflow activati
     .delete(`/api/workflows/${workflowId}/schedules/${created.body.data._id}`)
     .set("Origin", clientOrigin);
   assert.equal(deleted.status, 204);
-  assert.equal(await Schedule.countDocuments({ workflowId }), 0);
+  const cancelled = await Schedule.findById(created.body.data._id);
+  assert.equal(cancelled.status, "cancelled");
+  assert.equal(cancelled.active, false);
+});
+
+test("concurrent schedule and workflow claims have one winner", async () => {
+  const owner = await authenticatedAgent("scheduler-concurrency@example.com");
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Concurrent schedule workflow" });
+  const workflowId = workflow.body.data._id;
+  await saveScheduleWorkflowGraph(owner, workflowId);
+  const user = await User.findOne({ email: "scheduler-concurrency@example.com" });
+
+  const schedule = await Schedule.create({
+    workflowId,
+    ownerId: user._id,
+    status: "active",
+    active: true,
+    type: "interval",
+    timezone: "UTC",
+    intervalMinutes: 15,
+    startAt: new Date(Date.now() - 60_000),
+    nextRunAt: new Date(Date.now() - 1_000),
+  });
+
+  const claims = await Promise.all([
+    claimSchedule(new Date()),
+    claimSchedule(new Date()),
+  ]);
+  assert.equal(claims.filter(Boolean).length, 1);
+  assert.equal(claims.find(Boolean)?.claimToken.length, 64);
+
+  const lockResults = await Promise.all([
+    acquireWorkflowLock(workflowId, user._id, "lock-a", new Date()),
+    acquireWorkflowLock(workflowId, user._id, "lock-b", new Date()),
+  ]);
+  assert.equal(lockResults.filter(Boolean).length, 1);
+
+  const winner = lockResults.find(Boolean);
+  const staleRelease = await releaseWorkflowLock(winner, "not-the-owner");
+  assert.equal(staleRelease, null);
+  const staleRenewal = await renewWorkflowLock(
+    winner,
+    "not-the-owner",
+    new Date(),
+  );
+  assert.equal(staleRenewal, null);
+});
+
+test("expired ownership recovery marks running executions uncertain", async () => {
+  const owner = await authenticatedAgent("scheduler-recovery@example.com");
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Recovery workflow" });
+  const workflowId = workflow.body.data._id;
+  await saveScheduleWorkflowGraph(owner, workflowId);
+  const user = await User.findOne({ email: "scheduler-recovery@example.com" });
+  const schedule = await Schedule.create({
+    workflowId,
+    ownerId: user._id,
+    status: "active",
+    active: true,
+    type: "interval",
+    timezone: "UTC",
+    intervalMinutes: 15,
+    nextRunAt: new Date(Date.now() - 60_000),
+    claimedBy: "crashed-worker",
+    claimToken: "expired-token",
+    claimedAt: new Date(Date.now() - 120_000),
+    leaseExpiresAt: new Date(Date.now() - 60_000),
+  });
+  const occurrence = await ScheduledOccurrence.create({
+    scheduleId: schedule._id,
+    ownerId: user._id,
+    workflowId,
+    intendedAt: schedule.nextRunAt,
+    uniqueKey: `${schedule._id}:${schedule.nextRunAt.toISOString()}`,
+    scheduleVersion: 1,
+    status: "running",
+    claimToken: "expired-token",
+    leaseExpiresAt: new Date(Date.now() - 60_000),
+  });
+  const execution = await Execution.create({
+    workflowId,
+    ownerId: user._id,
+    triggerType: "schedule",
+    status: "Running",
+    scheduleId: schedule._id,
+    occurrenceId: occurrence._id,
+    scheduledFor: schedule.nextRunAt,
+    scheduleTimezone: "UTC",
+    scheduleVersion: 1,
+    snapshot: { name: "Recovery workflow", nodes: [], edges: [] },
+  });
+  await ScheduledOccurrence.updateOne(
+    { _id: occurrence._id },
+    { $set: { executionId: execution._id } },
+  );
+  await WorkflowExecutionLock.create({
+    workflowId,
+    ownerId: user._id,
+    ownerToken: "expired-token",
+    generation: 1,
+    expiresAt: new Date(Date.now() - 60_000),
+  });
+
+  const { recoverExpiredSchedulerState } =
+    await import("../src/services/scheduler.service.js");
+  await recoverExpiredSchedulerState();
+
+  assert.equal((await Execution.findById(execution._id)).status, "Uncertain");
+  assert.equal(
+    (await ScheduledOccurrence.findById(occurrence._id)).status,
+    "uncertain",
+  );
+  const lock = await WorkflowExecutionLock.findOne({ workflowId });
+  assert.equal(lock.ownerToken, null);
 });
 
 test("rejects invalid schedules and interval values below 15 minutes", async () => {
@@ -1179,6 +1328,7 @@ test("rejects invalid schedules and interval values below 15 minutes", async () 
     .set("Origin", clientOrigin)
     .send({ name: "Validation workflow" });
   const workflowId = workflow.body.data._id;
+  await saveScheduleWorkflowGraph(owner, workflowId);
 
   const invalidInterval = await owner
     .post(`/api/workflows/${workflowId}/schedules`)
@@ -1265,6 +1415,7 @@ test("rejects malformed schedule date updates and validates direct model recurre
     .set("Origin", clientOrigin)
     .send({ name: "Malformed schedule workflow" });
   const workflowId = workflow.body.data._id;
+  await saveScheduleWorkflowGraph(owner, workflowId);
 
   const created = await owner
     .post(`/api/workflows/${workflowId}/schedules`)

@@ -43,14 +43,27 @@ const executionSchema = new mongoose.Schema(
     triggerType: {
       type: String,
       required: true,
-      enum: ["manual", "webhook"],
+      enum: ["manual", "webhook", "schedule"],
     },
     status: {
       type: String,
       required: true,
-      enum: ["Running", "Success", "Failed"],
+      enum: ["Running", "Success", "Failed", "Uncertain"],
       default: "Running",
     },
+    scheduleId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Schedule",
+      default: null,
+    },
+    occurrenceId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "ScheduledOccurrence",
+      default: null,
+    },
+    scheduledFor: Date,
+    scheduleTimezone: String,
+    scheduleVersion: { type: Number, min: 1 },
     input: { type: mongoose.Schema.Types.Mixed, default: {} },
     result: { type: mongoose.Schema.Types.Mixed, default: null },
     error: { type: mongoose.Schema.Types.Mixed, default: null },
@@ -78,6 +91,14 @@ executionSchema.index(
 executionSchema.index(
   { workflowId: 1, startedAt: -1 },
   { name: "execution_history_by_workflow" },
+);
+executionSchema.index(
+  { occurrenceId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { occurrenceId: { $type: "objectId" } },
+    name: "unique_schedule_occurrence_execution",
+  },
 );
 
 const Execution = mongoose.model("Execution", executionSchema);

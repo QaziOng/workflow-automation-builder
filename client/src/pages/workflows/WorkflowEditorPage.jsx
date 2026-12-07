@@ -58,6 +58,9 @@ function WorkflowEditor({ workflowId }) {
   const [webhookCredential, setWebhookCredential] = useState("");
   const [isWebhookBusy, setIsWebhookBusy] = useState(false);
   const [webhookError, setWebhookError] = useState("");
+  const [schedules, setSchedules] = useState([]);
+  const [schedulesBusy, setSchedulesBusy] = useState(false);
+  const [schedulesError, setSchedulesError] = useState("");
 
   useEffect(() => {
     let isMounted = true;
@@ -87,6 +90,25 @@ function WorkflowEditor({ workflowId }) {
       isMounted = false;
     };
   }, [setEdges, setNodes, workflowId]);
+
+  useEffect(() => {
+    let isMounted = true;
+    workflowService
+      .listSchedules(workflowId)
+      .then((result) => {
+        if (isMounted) {
+          setSchedules(Array.isArray(result) ? result : []);
+        }
+      })
+      .catch((error) => {
+        if (isMounted) {
+          setSchedulesError(error.message || "Unable to load schedules.");
+        }
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [workflowId]);
 
   const selectedNode = nodes.find((node) => node.id === selectedNodeId) || null;
 
@@ -397,6 +419,72 @@ function WorkflowEditor({ workflowId }) {
       );
     } finally {
       setIsWebhookBusy(false);
+    }
+  }
+
+  async function refreshSchedules() {
+    const result = await workflowService.listSchedules(workflowId);
+    setSchedules(Array.isArray(result) ? result : []);
+  }
+
+  async function createSchedule() {
+    if (schedulesBusy || isSaving) {
+      return;
+    }
+    setSchedulesBusy(true);
+    setSchedulesError("");
+    try {
+      let savedWorkflow = workflow;
+      if (isDirty) {
+        savedWorkflow = await saveWorkflow();
+      }
+      if (!savedWorkflow || !validateExecutableGraph(savedWorkflow, "schedule")) {
+        setSchedulesError(
+          "Save a workflow with exactly one Schedule trigger before creating a schedule.",
+        );
+        return;
+      }
+      await workflowService.createSchedule(workflowId, {
+        name: "Hourly schedule",
+        active: true,
+        type: "interval",
+        timezone: "UTC",
+        intervalMinutes: 60,
+      });
+      await refreshSchedules();
+    } catch (error) {
+      setSchedulesError(error.message || "Unable to create schedule.");
+    } finally {
+      setSchedulesBusy(false);
+    }
+  }
+
+  async function setScheduleActive(scheduleId, active) {
+    setSchedulesBusy(true);
+    setSchedulesError("");
+    try {
+      await workflowService.setScheduleActivation(workflowId, scheduleId, active);
+      await refreshSchedules();
+    } catch (error) {
+      setSchedulesError(error.message || "Unable to update schedule.");
+    } finally {
+      setSchedulesBusy(false);
+    }
+  }
+
+  async function cancelSchedule(scheduleId) {
+    if (!globalThis.confirm("Cancel this schedule?")) {
+      return;
+    }
+    setSchedulesBusy(true);
+    setSchedulesError("");
+    try {
+      await workflowService.deleteSchedule(workflowId, scheduleId);
+      await refreshSchedules();
+    } catch (error) {
+      setSchedulesError(error.message || "Unable to cancel schedule.");
+    } finally {
+      setSchedulesBusy(false);
     }
   }
 
@@ -763,6 +851,12 @@ function WorkflowEditor({ workflowId }) {
           onRevokeCredential={revokeCredential}
           onCopy={copyText}
           webhookUrl={`${API_BASE_URL}/webhooks/${encodeURIComponent(workflowId)}`}
+          schedules={schedules}
+          schedulesBusy={schedulesBusy}
+          schedulesError={schedulesError}
+          onCreateSchedule={createSchedule}
+          onSetScheduleActive={setScheduleActive}
+          onDeleteSchedule={cancelSchedule}
         />
       </div>
     </main>
@@ -960,8 +1054,8 @@ function validateExecutableGraph(workflow, requiredTriggerType) {
     return false;
   }
   if (
-    ["schedule", "unknown"].includes(triggerType) ||
-    !["manual", "webhook"].includes(triggerType)
+    ["unknown"].includes(triggerType) ||
+    !["manual", "webhook", "schedule"].includes(triggerType)
   ) {
     return false;
   }

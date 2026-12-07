@@ -68,12 +68,23 @@ Edit `server/.env` and set `MONGODB_URI` to your MongoDB connection string and `
 | `OTP_SECRET` | Optional dedicated HMAC secret for OTP hashes. Falls back to `JWT_SECRET` when omitted. |
 | `MONGODB_TEST_URI` | Optional MongoDB URI for backend tests; defaults to `mongodb://127.0.0.1:27017/workflow_automation_test`. |
 | `WORKFLOW_EXECUTION_TIMEOUT_MS` | Maximum wall-clock time for one synchronous workflow run in milliseconds; defaults to `30000`. |
+| `SCHEDULER_POLL_INTERVAL_MS` | Fixed interval scheduler polling period in milliseconds; defaults to `1000`. |
+| `SCHEDULER_LEASE_MS` | Scheduled execution lease duration in milliseconds; defaults to `30000`. |
+| `SCHEDULER_RENEW_INTERVAL_MS` | Lease renewal interval in milliseconds; defaults to `5000`. |
+| `SCHEDULER_BATCH_SIZE` | Maximum due schedules claimed per poll; defaults to `20`. |
+| `SCHEDULER_SHUTDOWN_GRACE_MS` | Bounded shutdown grace period for active scheduled executions; defaults to `5000`. |
 | `SMTP_HOST` | Gmail SMTP host; defaults to `smtp.gmail.com`. |
 | `SMTP_PORT` | Gmail SMTP port; defaults to `465`. |
 | `SMTP_SECURE` | Set to `true` for implicit TLS; defaults to `true`. |
 | `SMTP_USER` | Gmail address used for SMTP authentication. |
 | `SMTP_PASS` | Google App Password, not the normal account password. |
 | `SMTP_FROM` | Optional From address; defaults to `SMTP_USER`. |
+
+Scheduler leases must outlive the database/worker start delay and be renewed
+throughout execution. `SCHEDULER_RENEW_INTERVAL_MS` must be strictly shorter
+than `SCHEDULER_LEASE_MS`. `WORKFLOW_EXECUTION_TIMEOUT_MS` should fit within
+the lease renewal cycle; shutdown grace gives active executions time to finish
+before unresolved scheduled executions are marked uncertain.
 
 ### Frontend
 

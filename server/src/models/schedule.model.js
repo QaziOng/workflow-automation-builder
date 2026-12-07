@@ -29,6 +29,11 @@ const scheduleSchema = new mongoose.Schema(
       required: true,
       default: false,
     },
+    status: {
+      type: String,
+      enum: ["active", "paused", "completed", "cancelled"],
+      default: "paused",
+    },
     type: {
       type: String,
       required: true,
@@ -65,6 +70,20 @@ const scheduleSchema = new mongoose.Schema(
       type: Date,
       required: true,
     },
+    lastRunAt: Date,
+    version: { type: Number, required: true, default: 1, min: 1 },
+    overlapPolicy: { type: String, enum: ["skip"], default: "skip" },
+    missedPolicy: { type: String, enum: ["skip"], default: "skip" },
+    pauseReason: { type: String, default: null },
+    runningOccurrenceId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "ScheduledOccurrence",
+      default: null,
+    },
+    claimedBy: { type: String, default: null },
+    claimToken: { type: String, default: null },
+    claimedAt: Date,
+    leaseExpiresAt: Date,
   },
   {
     timestamps: true,
@@ -89,6 +108,30 @@ scheduleSchema.index(
   { active: 1, nextRunAt: 1 },
   { name: "active_schedule_due_runs" },
 );
+scheduleSchema.index(
+  { status: 1, nextRunAt: 1, leaseExpiresAt: 1 },
+  { name: "schedule_due_runs" },
+);
+scheduleSchema.index(
+  { ownerId: 1, status: 1, nextRunAt: 1 },
+  { name: "schedule_history_by_owner_status" },
+);
+scheduleSchema.index(
+  { workflowId: 1, status: 1 },
+  { name: "schedule_by_workflow_status" },
+);
+scheduleSchema.index(
+  { claimedBy: 1, leaseExpiresAt: 1 },
+  { name: "schedule_lease_claim" },
+);
+
+scheduleSchema.pre("validate", function synchronizeActiveStatus() {
+  if (this.isModified("status") && !this.isModified("active")) {
+    this.active = this.status === "active";
+  } else if (this.isModified("active") && !this.isModified("status")) {
+    this.status = this.active ? "active" : "paused";
+  }
+});
 
 scheduleSchema.pre("validate", function validateRecurrenceFields() {
   try {
@@ -188,6 +231,15 @@ async function validateQueryRecurrenceUpdate(query, multiple) {
 
   for (const current of currents) {
     const candidate = { ...current, ...parts.set };
+    if (
+      Object.hasOwn(parts.set, "intervalMinutes") &&
+      (!Number.isInteger(parts.set.intervalMinutes) ||
+        parts.set.intervalMinutes < 15)
+    ) {
+      throw new Error(
+        "Invalid schedule: interval must be an integer of at least 15 minutes",
+      );
+    }
     for (const field of parts.unset) {
       delete candidate[field];
     }

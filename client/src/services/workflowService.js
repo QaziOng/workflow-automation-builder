@@ -53,3 +53,35 @@ export function revokeWebhookCredential(id) {
     method: "DELETE",
   });
 }
+
+export function listSchedules(id) {
+  return apiRequest(`/workflows/${encodeURIComponent(id)}/schedules`);
+}
+
+export function createSchedule(id, details) {
+  return apiRequest(`/workflows/${encodeURIComponent(id)}/schedules`, {
+    method: "POST",
+    body: details,
+  });
+}
+
+export function updateSchedule(id, scheduleId, details) {
+  return apiRequest(
+    `/workflows/${encodeURIComponent(id)}/schedules/${encodeURIComponent(scheduleId)}`,
+    { method: "PATCH", body: details },
+  );
+}
+
+export function setScheduleActivation(id, scheduleId, active) {
+  return apiRequest(
+    `/workflows/${encodeURIComponent(id)}/schedules/${encodeURIComponent(scheduleId)}${active ? "/resume" : "/pause"}`,
+    { method: "POST" },
+  );
+}
+
+export function deleteSchedule(id, scheduleId) {
+  return apiRequest(
+    `/workflows/${encodeURIComponent(id)}/schedules/${encodeURIComponent(scheduleId)}`,
+    { method: "DELETE" },
+  );
+}

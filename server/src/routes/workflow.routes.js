@@ -16,6 +16,8 @@ import {
   deleteSchedule,
   getSchedule,
   listSchedules,
+  pauseSchedule,
+  resumeSchedule,
   setScheduleActivation,
   updateSchedule,
 } from "../controllers/schedule.controller.js";
@@ -71,6 +73,8 @@ router.patch(
   validateBody(scheduleActivationSchema),
   setScheduleActivation,
 );
+router.post("/:id/schedules/:scheduleId/pause", pauseSchedule);
+router.post("/:id/schedules/:scheduleId/resume", resumeSchedule);
 router.delete("/:id/schedules/:scheduleId", deleteSchedule);
 router.delete("/:id", deleteWorkflow);
 router.post(

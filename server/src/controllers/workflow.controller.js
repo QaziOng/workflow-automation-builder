@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 import Workflow from "../models/workflow.model.js";
 import Execution from "../models/execution.model.js";
+import Schedule from "../models/schedule.model.js";
 import { executeWorkflow } from "../services/execution.service.js";
 import { httpError } from "../utils/http-error.js";
 
@@ -78,6 +79,16 @@ export async function deleteWorkflow(req, res) {
   if (!workflow) {
     throw workflowNotFound();
   }
+  await Schedule.updateMany(
+    { workflowId: workflow._id, ownerId: req.user._id },
+    {
+      $set: {
+        status: "cancelled",
+        active: false,
+        pauseReason: "Workflow deleted",
+      },
+    },
+  );
 
   return res.status(204).end();
 }

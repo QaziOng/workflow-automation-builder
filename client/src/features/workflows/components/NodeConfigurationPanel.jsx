@@ -22,6 +22,12 @@ function NodeConfigurationPanel({
   onRevokeCredential,
   onCopy,
   webhookUrl,
+  schedules = [],
+  schedulesBusy = false,
+  schedulesError = "",
+  onCreateSchedule,
+  onSetScheduleActive,
+  onDeleteSchedule,
 }) {
   const config = node?.data?.config || {};
 
@@ -87,10 +93,64 @@ function NodeConfigurationPanel({
               )}
 
               {(config.triggerType || "manual") === "schedule" && (
-                <p className="rounded-lg border border-[#f0dfb5] bg-[#fff9e9] px-3 py-2 text-xs leading-[1.5] text-[#8a651c] max-[760px]:col-span-full">
-                  Schedule triggers are not supported yet. This workflow will
-                  not execute on a schedule.
-                </p>
+                <div className="grid gap-2 max-[760px]:col-span-full">
+                  <button
+                    className="min-h-9 rounded-lg border border-transparent bg-[#285dc4] text-xs font-medium text-white hover:bg-[#214eaa] disabled:cursor-not-allowed disabled:opacity-50"
+                    disabled={schedulesBusy}
+                    onClick={onCreateSchedule}
+                    type="button"
+                  >
+                    {schedulesBusy ? "Working…" : "Create one-hour schedule"}
+                  </button>
+                  {schedules.map((schedule) => (
+                    <div
+                      className="grid gap-2 rounded-lg border border-[#e5e5e7] p-2"
+                      key={schedule._id}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <strong className="text-xs text-[#525252]">
+                          {schedule.name}
+                        </strong>
+                        <span className="text-xs text-[#737373]">
+                          {schedule.status || (schedule.active ? "active" : "paused")}
+                        </span>
+                      </div>
+                      {schedule.nextRunAt && (
+                        <span className="text-xs text-[#737373]">
+                          Next: {new Date(schedule.nextRunAt).toLocaleString()}
+                        </span>
+                      )}
+                      <button
+                        className="min-h-9 rounded-lg border border-[#d4d4d8] bg-white text-xs font-medium text-[#525252]"
+                        disabled={schedulesBusy}
+                        onClick={() =>
+                          onSetScheduleActive(
+                            schedule._id,
+                            !(schedule.status === "active" || schedule.active),
+                          )
+                        }
+                        type="button"
+                      >
+                        {schedule.status === "active" || schedule.active
+                          ? "Pause"
+                          : "Activate"}
+                      </button>
+                      <button
+                        className="min-h-9 rounded-lg border border-[#f0d2d5] bg-white text-xs font-medium text-[#b42332]"
+                        disabled={schedulesBusy}
+                        onClick={() => onDeleteSchedule(schedule._id)}
+                        type="button"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ))}
+                  {schedulesError && (
+                    <p className="m-0 text-xs text-[#b42332]" role="alert">
+                      {schedulesError}
+                    </p>
+                  )}
+                </div>
               )}
 
               {(config.triggerType || "manual") === "webhook" && (

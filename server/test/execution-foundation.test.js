@@ -151,7 +151,13 @@ test("graph validation requires safe unique node IDs", () => {
   );
 });
 
-test("graph validation accepts manual and webhook and rejects schedule", () => {
+test("execution context accepts schedule trigger payload", () => {
+  const context = createExecutionContext("schedule", { source: "scheduler" });
+  assert.equal(context.trigger.type, "schedule");
+  assert.deepEqual(context.trigger.payload, { source: "scheduler" });
+});
+
+test("graph validation accepts manual, webhook, and schedule triggers", () => {
   assert.equal(validateWorkflowGraph(validWorkflow()).triggerType, "manual");
   assert.equal(
     validateWorkflowGraph(
@@ -159,16 +165,15 @@ test("graph validation accepts manual and webhook and rejects schedule", () => {
     ).triggerType,
     "webhook",
   );
-  assert.throws(
-    () =>
-      validateWorkflowGraph(
-        validWorkflow({ triggerType: "schedule" }),
-      ),
-    { code: "UNSUPPORTED_TRIGGER_TYPE" },
+  assert.equal(
+    validateWorkflowGraph(
+      validWorkflow({ triggerType: "schedule" }),
+    ).triggerType,
+    "schedule",
   );
   assert.throws(
     () => validateWorkflowGraph(validWorkflow({ triggerType: "unknown" })),
-    /must be manual or webhook/,
+    /must be manual, webhook, or schedule/,
   );
 });
 

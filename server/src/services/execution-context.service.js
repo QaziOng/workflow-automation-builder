@@ -1,11 +1,11 @@
 const unsafePathSegments = new Set(["__proto__", "prototype", "constructor"]);
-const supportedTriggerTypes = new Set(["manual", "webhook"]);
+const supportedTriggerTypes = new Set(["manual", "webhook", "schedule"]);
 const dynamicPathPattern = /\{\{\s*([^{}]+?)\s*\}\}/g;
 const exactDynamicPathPattern = /^\{\{\s*([^{}]+?)\s*\}\}$/;
 
 export function createExecutionContext(triggerType, payload = {}) {
   if (!supportedTriggerTypes.has(triggerType)) {
-    throw new TypeError("Execution trigger type must be manual or webhook");
+    throw new TypeError("Execution trigger type must be manual, webhook, or schedule");
   }
 
   return {
