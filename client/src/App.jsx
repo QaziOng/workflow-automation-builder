@@ -42,6 +42,10 @@ function App() {
         <Route path="/verify-login" element={<LoginOtpPage />} />
         <Route element={<ProtectedRoute />}>
           <Route path="/dashboard" element={<DashboardPage />} />
+          <Route
+            path="/workflows"
+            element={<DashboardPage showAllWorkflows />}
+          />
           <Route path="/account" element={<AccountPage />} />
           <Route
             path="/workflows/:id"

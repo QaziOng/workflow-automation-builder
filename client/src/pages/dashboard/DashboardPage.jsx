@@ -11,7 +11,7 @@ const primaryButtonClass = `${buttonBase} border-transparent bg-[#285dc4] text-w
 const secondaryButtonClass = `${buttonBase} border-[#d4d4d8] bg-white text-[#404040] hover:border-[#a1a1aa] hover:bg-[#f4f4f5]`;
 const dangerButtonClass = `${buttonBase} border-[#f0d2d5] bg-white text-[#b42332] hover:bg-[#fff5f5]`;
 
-function DashboardPage() {
+function DashboardPage({ showAllWorkflows = false }) {
   const location = useLocation();
   const { user } = useAuth();
   const [workflows, setWorkflows] = useState([]);
@@ -198,9 +198,16 @@ function DashboardPage() {
             </span>
             Dashboard
           </NavLink>
-          <a
-            className="flex min-h-9 items-center gap-2 rounded-lg px-2 text-sm text-[#525252] no-underline transition-colors duration-[140ms] hover:bg-[#f4f4f5] hover:text-[#171717] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] max-[760px]:px-[10px] motion-reduce:transition-none"
-            href="#workflows"
+          <NavLink
+            className={({ isActive }) =>
+              `flex min-h-9 items-center gap-2 rounded-lg px-2 text-sm no-underline transition-colors duration-[140ms] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] max-[760px]:px-[10px] motion-reduce:transition-none ${
+                isActive
+                  ? "bg-[#f4f4f5] text-[#171717] shadow-[inset_2px_0_#285dc4]"
+                  : "text-[#525252] hover:bg-[#f4f4f5] hover:text-[#171717]"
+              }`
+            }
+            end
+            to="/workflows"
           >
             <span
               aria-hidden="true"
@@ -209,7 +216,7 @@ function DashboardPage() {
               <WorkflowGlyph />
             </span>
             Workflows
-          </a>
+          </NavLink>
         </nav>
 
         <div className="mt-auto grid gap-2 border-t border-[#e5e5e7] pt-4 max-[760px]:hidden">
@@ -235,7 +242,7 @@ function DashboardPage() {
       <main className="mx-auto w-full max-w-[1440px] min-w-0 px-[clamp(24px,4vw,48px)] pb-12 pt-8 max-[760px]:px-4 max-[760px]:pb-8 max-[760px]:pt-6">
         <header className="mb-8 flex items-center justify-between gap-4 max-[760px]:mb-6">
           <span className="text-[13px] text-[#737373]">
-            Workspace / Dashboard
+            Workspace / {showAllWorkflows ? "Workflows" : "Dashboard"}
           </span>
           <div className="hidden items-center gap-3 max-[760px]:flex">
             <Link
@@ -256,11 +263,12 @@ function DashboardPage() {
               className="my-2 text-[clamp(28px,3vw,32px)] font-medium leading-[1.125] tracking-[-0.02em] text-[#171717]"
               id="dashboard-title"
             >
-              Your workflows
+              {showAllWorkflows ? "All workflows" : "Your workflows"}
             </h1>
             <p className="m-0 text-[15px] leading-[1.45] text-[#525252]">
-              Create and organize workflows, then reopen a graph to keep
-              editing.
+              {showAllWorkflows
+                ? "Browse and manage all your workflows."
+                : "Create and organize workflows, then reopen a graph to keep editing."}
             </p>
           </div>
           <button
@@ -318,12 +326,22 @@ function DashboardPage() {
                 className="m-0 text-base font-medium text-[#171717]"
                 id="workflows-title"
               >
-                Recent workflows
+                {showAllWorkflows ? "All workflows" : "Recent workflows"}
               </h2>
               <p className="mt-1 text-[13px] text-[#525252]">
-                Your workflows, most recently updated first.
+                {showAllWorkflows
+                  ? "Your workflows, most recently updated first."
+                  : "Your 3 most recently updated workflows."}
               </p>
             </div>
+            {!showAllWorkflows && workflows.length > 3 && (
+              <Link
+                className="text-xs font-medium text-[#285dc4] underline-offset-[3px] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                to="/workflows"
+              >
+                View all
+              </Link>
+            )}
           </div>
 
           {isLoading ? (
@@ -379,7 +397,7 @@ function DashboardPage() {
             </div>
           ) : (
             <div className="grid">
-              {workflows.map((workflow) => (
+              {(showAllWorkflows ? workflows : workflows.slice(0, 3)).map((workflow) => (
                 <article
                   className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 border-b border-[#e5e5e7] px-6 py-5 last:border-b-0 max-[560px]:grid-cols-1 max-[560px]:gap-3 max-[560px]:p-4"
                   key={workflow._id}
