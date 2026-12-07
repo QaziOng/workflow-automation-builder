@@ -133,7 +133,7 @@ The editor uses `@xyflow/react` to display and manipulate a graph. Users can add
 - **Condition nodes** have a configurable label, field, operator, and value, with true and false output handles.
 - Edges connect nodes. A condition can have one outgoing connection per true/false branch; other nodes can have one outgoing connection. A node can have only one incoming connection. Cycles and converging branches are disallowed.
 
-The editor loads a saved workflow from the backend and saves changes explicitly with **Save workflow**. It sends node and edge arrays to the workflow update endpoint; React Flow's transient selection and layout measurements are stripped before saving. MongoDB persists these arrays as flexible embedded values on the workflow document, and reopening the workflow loads them back into the editor. **Run Workflow** validates an optional JSON object and saves unsaved edits before executing; results, errors, node logs, timestamps, duration, and warnings are shown in the editor. Webhook controls in the Trigger configuration can generate or rotate credentials, copy the endpoint, activate/deactivate, and revoke. Schedule triggers do not start runs automatically.
+The editor loads a saved workflow from the backend and saves changes explicitly with **Save workflow**. It sends node and edge arrays to the workflow update endpoint; React Flow's transient selection and layout measurements are stripped before saving. MongoDB persists these arrays as flexible embedded values on the workflow document, and reopening the workflow loads them back into the editor. **Run Workflow** validates an optional JSON object and saves unsaved edits before executing; results, errors, node logs, timestamps, duration, and warnings are shown in the editor. Webhook controls in the Trigger configuration can generate or rotate credentials, copy the endpoint, activate/deactivate, and revoke. Scheduling implementation is deferred until after the finalized Day 4 architecture; schedule activation is independent of webhook activation.
 
 ## API Documentation
 
@@ -310,7 +310,7 @@ Before production deployment, explicitly ensure the unique sparse `webhookTokenH
 
 ### Not yet implemented
 
-- Scheduled execution.
+- Scheduled execution implementation. The finalized architecture is documented in `DECISIONS.md`.
 - Execution history and detail/log retrieval endpoints and UI. The editor shows the latest synchronous manual run only while it remains open.
 
 ## Known Limitations

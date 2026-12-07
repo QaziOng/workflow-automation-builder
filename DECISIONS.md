@@ -175,8 +175,8 @@ Day 3 adds synchronous manual and webhook workflow execution, a generic executio
 - Field paths use the shared context, for example `trigger.payload.customer.email`. Condition evaluation and future action handlers must resolve values against this context rather than inventing separate data-access conventions.
 - Trigger initiation is separate from workflow execution. Manual and Webhook triggers provide trigger type and input to the same generic engine; they must not implement separate execution paths.
 - Action behavior is provided by a modular handler registry so action types can be added without embedding each action's implementation in the engine.
-- Every workflow must contain exactly one Trigger node to be executable. Manual and Webhook are supported in this milestone. Schedule remains available with its existing frontend configuration, but Schedule-triggered workflows cannot execute yet.
-- Schedule execution is deferred. Do not add cron jobs, `node-cron`, scheduling services, recurring execution, queues, Redis, message brokers, or distributed workers.
+- At Day 3 completion, every workflow contained exactly one Trigger node. Manual and Webhook were executable, while Schedule remained frontend-configurable but could not execute. Day 4 specifies Schedule execution.
+- Schedule execution is specified in the Day 4 architecture below. It uses a database-backed scheduler and does not introduce cron jobs, in-memory-only scheduling, Redis, message brokers, or distributed workers for the initial release.
 - Execution statuses are `Running`, `Success`, and `Failed`. Execution is synchronous and has a shared engine-wide wall-clock deadline, configurable with `WORKFLOW_EXECUTION_TIMEOUT_MS` (default 30 seconds), in addition to node and storage limits.
 
 ### Graph traversal and validation
@@ -247,3 +247,230 @@ Before production deployment, explicitly ensure the unique sparse `webhookTokenH
 - Preserve the existing React Flow editor and frontend/backend separation.
 - Continue using Tailwind CSS utility classes for frontend styling.
 - Add manual execution controls, webhook configuration and management UI, and execution history and detail views.
+
+## Day 4 scope — Scheduling workflows
+
+Day 4 adds database-backed scheduling for workflows that contain a valid Schedule trigger. This is a documented architecture milestone; implementation starts only after this design is approved.
+
+### Scheduling decisions
+
+- Scheduled executions reuse `executeWorkflow()` and its existing graph traversal, action-handler registry, execution timeout, storage limits, redaction, snapshot, and node-log behavior.
+- Scheduling supports one-time, fixed interval, daily, weekly, and monthly recurrence. Arbitrary cron expressions are deferred.
+- Custom interval recurrence accepts integer minutes greater than or equal to 15.
+- A workflow may have multiple independent schedules. A schedule has its own identity, status, recurrence configuration, and execution history.
+- `Workflow.active` remains the existing webhook activation state. It does not activate, pause, or deactivate schedules. Webhook credential and activation behavior remain independent of schedule behavior.
+- Schedule execution timestamps are stored in UTC. Schedule display and calendar recurrence use the IANA timezone stored on the schedule.
+- The initial overlap policy skips an occurrence when the same schedule already has a running execution.
+- The initial release prefers one execution attempt per stable scheduled occurrence. It does not promise exactly-once external side effects.
+
+### User timezone
+
+The existing `User` model gains a proposed `timezone` preference containing a valid IANA timezone identifier, with `UTC` as the default.
+
+The schedule model stores an independent `timezone` copy when the schedule is created. Updating a user's profile timezone does not rewrite existing schedule timezone values or silently move existing schedules. Editing a schedule may explicitly change its stored timezone and must explicitly recompute `nextRunAt`.
+
+Verified UTC values such as `nextRunAt`, `scheduledFor`, `startedAt`, `completedAt`, and `lastRunAt` are used for database ordering and scheduling. Calendar recurrence components use the schedule's IANA timezone.
+
+### Schedule schema
+
+The proposed dedicated `Schedule` Mongoose model is:
+
+```js
+{
+  workflowId: ObjectId,
+  ownerId: ObjectId,
+  name: String,
+  status: "active" | "paused" | "completed" | "cancelled",
+  type: "oneTime" | "interval" | "daily" | "weekly" | "monthly",
+  timezone: String,
+  oneTimeAt: Date,
+  intervalMinutes: Number,
+  localTime: { hour: Number, minute: Number },
+  weekdays: [Number],
+  dayOfMonth: Number,
+  nextRunAt: Date,
+  lastRunAt: Date,
+  version: Number,
+  overlapPolicy: "skip",
+  missedPolicy: "skip",
+  runningOccurrenceId: ObjectId,
+  claimedBy: String,
+  claimToken: String,
+  claimedAt: Date,
+  leaseExpiresAt: Date,
+  timestamps: true
+}
+```
+
+No unique `{ ownerId, workflowId }` index is allowed: schedules are independent one-to-many records owned by a workflow.
+
+Recommended Schedule indexes are:
+
+- `{ status: 1, nextRunAt: 1, leaseExpiresAt: 1 }`
+- `{ ownerId: 1, status: 1, nextRunAt: 1 }`
+- `{ workflowId: 1, status: 1 }`
+- `{ claimedBy: 1, leaseExpiresAt: 1 }`
+
+Schedule status is independent of `Workflow.active`.
+
+### Recurrence rules
+
+- **One-time:** execute once at `oneTimeAt`, then set status to `completed`.
+- **Interval:** execute every integer number of minutes where `intervalMinutes >= 15`, measured in elapsed UTC time. DST does not alter interval elapsed time.
+- **Daily:** execute at the selected local wall-clock time every day.
+- **Weekly:** execute at the selected local wall-clock time on the selected weekdays.
+- **Monthly:** execute at the selected local wall-clock time on `dayOfMonth`. Invalid calendar dates are skipped for that month.
+- **DST nonexistent local time:** skip the occurrence.
+- **Ambiguous DST local time:** execute once at the earlier UTC occurrence.
+- **Missed occurrences:** the initial policy is `skip`, not catch-up. A missed due occurrence is advanced to the next valid future occurrence.
+
+The initial implementation does not parse or store arbitrary cron expressions.
+
+### Execution and occurrence identity
+
+The existing `Execution` collection remains the scheduled execution history collection. The proposed additions are:
+
+```js
+triggerType: "schedule",
+scheduleId: ObjectId,
+occurrenceId: ObjectId,
+scheduledFor: Date,
+scheduleTimezone: String,
+scheduleVersion: Number,
+status: "Running" | "Success" | "Failed" | "Uncertain",
+```
+
+`triggerType` must become `"schedule"`-aware, and `createExecutionContext()` must accept `"schedule"` so scheduled runs use the existing engine unchanged.
+The existing `Uncertain` execution outcome is added only for schedule recovery: it means the process/lease expired and terminal success could not be confirmed. It must not be used by manual or webhook execution.
+The scheduled execution indexes must include a unique partial index on `occurrenceId` so one Execution is created for one ScheduledOccurrence.
+
+The recommended stable identity is a dedicated `ScheduledOccurrence` collection or embedded occurrence ledger, with a unique key:
+
+```text
+uniqueKey = scheduleId + ":" + scheduledFor.toISOString()
+```
+
+A unique database index on `{ scheduleId: 1, intendedAt: 1 }` or `{ uniqueKey: 1 }` is required. No occurrence may execute without first creating or finding that occurrence. It records at least:
+
+- `scheduleId`
+- `ownerId`
+- `workflowId`
+- `intendedAt`
+- `uniqueKey`
+- `scheduleVersion`
+- `status: "pending" | "claimed" | "running" | "completed" | "failed" | "uncertain" | "skipped"`
+- `executionId`
+- `claimToken`
+- `leaseExpiresAt`
+
+This gives every scheduled occurrence an identity independent of scheduler instance, process restart, or execution retry.
+
+### MongoDB transaction assumptions
+
+The repository does not contain a deployment manifest or topology setting that proves whether MongoDB is deployed as a replica set or Atlas cluster, and read-only review must not access a database. Standalone MongoDB deployments do not support the transactions assumed by the transaction plan. Therefore transaction support is an unresolved deployment prerequisite, not an assumption.
+
+The implementation may use transactions only after verifying the deployment runs a supported replica-set or sharded-cluster topology. Under that verified condition, one transaction may atomically:
+
+1. claim a due schedule,
+2. create or find the `ScheduledOccurrence`,
+3. create the `Execution` in `Running` state,
+4. advance or recompute `nextRunAt`,
+5. fence stale schedule edits.
+
+If transactions are unavailable, the initial safe alternative is:
+
+1. atomically claim and fence the schedule,
+2. atomically insert/find the unique `ScheduledOccurrence`,
+3. duplicate claims stop at the occurrence unique key,
+4. atomically find/create the `Execution` using `occurrenceId`,
+5. advance `nextRunAt` only through a matching schedule version and claim token.
+
+There is a deliberately recorded uncertain state where separate operations may crash between claim, occurrence creation, Execution creation, and completion. The implementation must not assume exactly-once external side effects.
+
+### Atomic claiming and leases
+
+The scheduler poll interval, lease duration, lease renewal interval, and batch size are configurable server settings. The lease duration must exceed the maximum expected database and execution-start delay and must always be renewed while execution is active. A fixed 90–120 second lease with no renewal is not acceptable.
+
+Every claim uses a cryptographically random, unique claim/fencing token. The claim update atomically verifies:
+
+- schedule status is `active`,
+- `nextRunAt <= now`,
+- `runningOccurrenceId` is empty for the overlap policy,
+- the prior lease is absent or expired.
+
+A successful claim sets `claimedBy`, `claimToken`, `claimedAt`, and `leaseExpiresAt`.
+
+Before schedule advancement or execution outcome persistence, workers verify the schedule version and claim token. A stale worker may return but may not:
+
+- clear `runningOccurrenceId`,
+- advance `nextRunAt`,
+- complete or reclassify another claim,
+- update an occurrence created under a new schedule configuration.
+
+Schedule edits increment `version` and invalidate any existing lease. An old claimed occurrence cannot overwrite the edited schedule's next-run state. The snapshot is allowed to finish for history, but no old worker may advance the new schedule.
+
+### Lease renewal and recovery
+
+- Lease renewal occurs continuously at the configured renewal interval.
+- Renewal is atomic and compares `scheduleId`, `claimToken`, `claimedBy`, and expected `scheduleVersion`.
+- If renewal succeeds, the worker may continue and update the active execution.
+- If renewal fails or the lease expires, the worker becomes stale and must stop schedule state updates.
+- An active execution that lost its lease is represented as `uncertain` or `Failed` in the execution record and occurrence ledger; it is not blindly re-executed.
+- On restart, the scheduler rescans due schedules and expired or orphaned occurrences.
+- An occurrence in `claimed` or `running` with an expired lease is recovered based on its Execution state:
+  - no Execution: the occurrence may become `claimed` or `uncertain`, and recovery creates at most one attempt;
+  - `Running` after a process crash: mark it `uncertain` if completion cannot be confirmed, not `pending`;
+  - terminal `Success` or `Failed`: preserve that outcome and advance no schedule from stale workers.
+
+This initial design records one execution attempt per occurrence. If an outcome becomes uncertain after a crash, operators may inspect it and explicitly choose a manual retry. Automatic blind retry is prohibited because external actions may already have completed.
+
+### Overlapping executions
+
+The schedule has an atomic `runningOccurrenceId` field. A claim cannot succeed while it names a running occurrence. Under the initial skip policy:
+
+1. the scheduler sees an overlapping due occurrence,
+2. it creates or finds the stable occurrence identity,
+3. it records the occurrence status as `skipped`,
+4. it does not create an Execution,
+5. it advances to the next valid occurrence.
+
+No in-memory lock is used for overlap protection. If `runningOccurrenceId` is stale after a crash, recovery clears it only when an atomic token/version check proves its Execution is terminal or uncertain and no valid active lease remains.
+
+### Schedule lifecycle
+
+- **Creation:** validate workflow ownership, graph, recurrence, timezone, and first `nextRunAt`; status may start `active` or `paused` according to API semantics.
+- **Editing:** increment `schedule.version`, recompute `nextRunAt`, invalidate the active lease, and require explicit timezone changes. An already started execution retains its existing snapshot.
+- **Deletion:** set status `cancelled` and stop new claims atomically. Already created/running executions continue and their snapshot remains in Execution history.
+- **Pause:** set status `paused` and stop new claims. Do not cancel running executions.
+- **Resume:** set status `active` and recompute `nextRunAt` according to the missed-occurrence skip policy.
+- **Workflow deletion:** cancel associated schedules. Existing Execution records survive through their snapshots and owner references.
+- **Workflow deactivation:** does not stop schedules or change schedule status because `Workflow.active` is webhook-only.
+- **Workflow graph edit:** future schedule claims validate the current graph before execution. An active occurrence snapshots the graph when execution begins, so later edits do not alter that run.
+- **Server shutdown:** stop accepting new claims, stop renewals, and wait a bounded grace period for active executions to reach a terminal state or lose their lease. On restart, leases and orphaned occurrences are recovered.
+
+### Schedule APIs
+
+The proposed owner-authenticated endpoints are:
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/workflows/:id/schedules` | List workflow schedules |
+| `POST` | `/api/workflows/:id/schedules` | Create a schedule |
+| `GET` | `/api/workflows/:id/schedules/:scheduleId` | Retrieve a schedule |
+| `PATCH` | `/api/workflows/:id/schedules/:scheduleId` | Edit a schedule |
+| `POST` | `/api/workflows/:id/schedules/:scheduleId/pause` | Pause a schedule |
+| `POST` | `/api/workflows/:id/schedules/:scheduleId/resume` | Resume a schedule |
+| `DELETE` | `/api/workflows/:id/schedules/:scheduleId` | Cancel a schedule |
+
+Each endpoint validates workflow and schedule ownership. Missing or unauthorized schedules return the same non-disclosing 404 pattern. Zod validates recurrence combinations, integer intervals, IANA timezone names, local times, weekday numbers, and monthly day numbers.
+
+### Scheduling frontend
+
+Schedule controls belong in the existing NodeConfigurationPanel Trigger configuration and should be backed by workflow schedule API wrappers. The dashboard should show schedule status and next-run time. The existing editor execution dialog remains the execution feedback surface, and it should display scheduled Execution results, including `scheduledFor`, `scheduleId`, and uncertain outcome if the UI later exposes it.
+
+### Remaining unresolved decisions
+
+- Whether production MongoDB is replica-set or sharded-cluster topology remains to be verified before transactions are enabled.
+- Initial poll, lease, renewal, and batch-size defaults remain implementation parameters.
+- The exact account-settings UI for a user timezone preference is not yet selected beyond IANA validation and profile persistence.
+- Operator/manual retry UI for `Uncertain` occurrences remains future scope; the initial release records uncertainty but does not automatically retry it.
