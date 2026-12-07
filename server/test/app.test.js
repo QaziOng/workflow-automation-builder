@@ -9,6 +9,7 @@ import request from "supertest";
 
 import transporter from "../src/config/mail.config.js";
 import Execution from "../src/models/execution.model.js";
+import Schedule from "../src/models/schedule.model.js";
 import User from "../src/models/user.model.js";
 import Workflow from "../src/models/workflow.model.js";
 import EmailVerification from "../src/models/email-verification.model.js";
@@ -18,6 +19,10 @@ import {
   hashChallengeReference,
   hashOtp,
 } from "../src/services/otp.service.js";
+import {
+  calculateNextRun,
+  validateIanaTimezone,
+} from "../src/services/schedule-recurrence.service.js";
 
 const clientOrigin = process.env.CLIENT_ORIGIN || "http://localhost:5173";
 const testMongoUri =
@@ -32,7 +37,12 @@ const testPassword = randomBytes(24).toString("hex");
 before(async () => {
   try {
     await mongoose.connect(testMongoUri, { serverSelectionTimeoutMS: 3000 });
-    await Promise.all([User.init(), Workflow.init(), Execution.init()]);
+    await Promise.all([
+      User.init(),
+      Workflow.init(),
+      Execution.init(),
+      Schedule.init(),
+    ]);
     await EmailVerification.createIndexes();
   } catch {
     throw new Error(
@@ -47,6 +57,7 @@ beforeEach(async () => {
     Workflow.deleteMany({}),
     Execution.deleteMany({}),
     EmailVerification.deleteMany({}),
+    Schedule.deleteMany({}),
   ]);
 });
 
@@ -1051,4 +1062,287 @@ test("manual execution persists invalid graphs and failed actions as Failed", as
   assert.equal(failedRecord.status, "Failed");
   assert.equal(failedRecord.ownerId.toString(), user.id);
   assert.equal(failedRecord.error.code, "ACTION_HANDLER_NOT_REGISTERED");
+});
+
+test("creates multiple independent schedules and enforces schedule ownership", async () => {
+  await register("schedule-owner@example.com", "Owner");
+  await register("schedule-other@example.com", "Other");
+
+  const owner = request.agent(app);
+  const other = request.agent(app);
+  await owner
+    .post("/api/auth/login")
+    .set("Origin", clientOrigin)
+    .send({ email: "schedule-owner@example.com", password: testPassword });
+  await other
+    .post("/api/auth/login")
+    .set("Origin", clientOrigin)
+    .send({ email: "schedule-other@example.com", password: testPassword });
+
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Scheduled workflow" });
+  const workflowId = workflow.body.data._id;
+  const future = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+
+  const oneTime = await owner
+    .post(`/api/workflows/${workflowId}/schedules`)
+    .set("Origin", clientOrigin)
+    .send({
+      type: "oneTime",
+      timezone: "America/New_York",
+      oneTimeAt: future,
+    });
+  assert.equal(oneTime.status, 201);
+  assert.equal(oneTime.body.data.active, false);
+  assert.equal(oneTime.body.data.ownerId, oneTime.body.data.ownerId);
+
+  const interval = await owner
+    .post(`/api/workflows/${workflowId}/schedules`)
+    .set("Origin", clientOrigin)
+    .send({
+      type: "interval",
+      timezone: "UTC",
+      intervalMinutes: 15,
+      startAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+    });
+  assert.equal(interval.status, 201);
+
+  const list = await owner.get(`/api/workflows/${workflowId}/schedules`);
+  assert.equal(list.status, 200);
+  assert.equal(list.body.data.length, 2);
+  assert.equal(
+    await Schedule.countDocuments({ workflowId, ownerId: await User.findOne({ email: "schedule-owner@example.com" }).then((user) => user._id) }),
+    2,
+  );
+
+  assert.equal(
+    (
+      await other.get(
+        `/api/workflows/${workflowId}/schedules/${oneTime.body.data._id}`,
+      )
+    ).status,
+    404,
+  );
+});
+
+test("updates activates and deletes schedules independently of workflow activation", async () => {
+  const owner = await authenticatedAgent("schedule-lifecycle@example.com");
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Lifecycle workflow" });
+  const workflowId = workflow.body.data._id;
+
+  const created = await owner
+    .post(`/api/workflows/${workflowId}/schedules`)
+    .set("Origin", clientOrigin)
+    .send({
+      type: "daily",
+      timezone: "America/New_York",
+      time: "09:30",
+    });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.data.active, false);
+  assert.equal(workflow.body.data.active, false);
+
+  const activated = await owner
+    .patch(
+      `/api/workflows/${workflowId}/schedules/${created.body.data._id}/activation`,
+    )
+    .set("Origin", clientOrigin)
+    .send({ active: true });
+  assert.equal(activated.status, 200);
+  assert.equal(activated.body.data.active, true);
+
+  const updated = await owner
+    .patch(`/api/workflows/${workflowId}/schedules/${created.body.data._id}`)
+    .set("Origin", clientOrigin)
+    .send({ time: "10:45", name: "Morning run" });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.data.time, "10:45");
+  assert.equal(updated.body.data.name, "Morning run");
+  assert.equal(updated.body.data.active, true);
+
+  const deleted = await owner
+    .delete(`/api/workflows/${workflowId}/schedules/${created.body.data._id}`)
+    .set("Origin", clientOrigin);
+  assert.equal(deleted.status, 204);
+  assert.equal(await Schedule.countDocuments({ workflowId }), 0);
+});
+
+test("rejects invalid schedules and interval values below 15 minutes", async () => {
+  const owner = await authenticatedAgent("schedule-validation@example.com");
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Validation workflow" });
+  const workflowId = workflow.body.data._id;
+
+  const invalidInterval = await owner
+    .post(`/api/workflows/${workflowId}/schedules`)
+    .set("Origin", clientOrigin)
+    .send({
+      type: "interval",
+      timezone: "UTC",
+      intervalMinutes: 14,
+    });
+  assert.equal(invalidInterval.status, 400);
+
+  const invalidTimezone = await owner
+    .post(`/api/workflows/${workflowId}/schedules`)
+    .set("Origin", clientOrigin)
+    .send({
+      type: "daily",
+      timezone: "Invalid/Timezone",
+      time: "09:00",
+    });
+  assert.equal(invalidTimezone.status, 400);
+
+  const invalidMonthly = await owner
+    .post(`/api/workflows/${workflowId}/schedules`)
+    .set("Origin", clientOrigin)
+    .send({
+      type: "monthly",
+      timezone: "UTC",
+      dayOfMonth: 32,
+      time: "09:00",
+    });
+  assert.equal(invalidMonthly.status, 400);
+
+  const pastOneTime = await owner
+    .post(`/api/workflows/${workflowId}/schedules`)
+    .set("Origin", clientOrigin)
+    .send({
+      type: "oneTime",
+      timezone: "UTC",
+      oneTimeAt: new Date(Date.now() - 60 * 1000).toISOString(),
+    });
+  assert.equal(pastOneTime.status, 400);
+});
+
+test("calculates UTC recurrence, DST gaps, monthly skips, and IANA zones", () => {
+  assert.equal(validateIanaTimezone("America/New_York"), true);
+  assert.equal(validateIanaTimezone("Invalid/Timezone"), false);
+
+  const dstGap = calculateNextRun(
+    {
+      type: "daily",
+      timezone: "America/New_York",
+      time: "02:30",
+    },
+    new Date("2026-03-08T07:00:00.000Z"),
+  );
+  assert.equal(dstGap.toISOString(), "2026-03-09T06:30:00.000Z");
+
+  const ambiguous = calculateNextRun(
+    {
+      type: "daily",
+      timezone: "America/New_York",
+      time: "01:30",
+    },
+    new Date("2026-10-31T12:00:00.000Z"),
+  );
+  assert.equal(ambiguous.toISOString(), "2026-11-01T05:30:00.000Z");
+
+  const monthly = calculateNextRun(
+    {
+      type: "monthly",
+      timezone: "UTC",
+      dayOfMonth: 31,
+      time: "09:00",
+    },
+    new Date("2026-01-31T09:00:00.000Z"),
+  );
+  assert.equal(monthly.toISOString(), "2026-03-31T09:00:00.000Z");
+});
+
+test("rejects malformed schedule date updates and validates direct model recurrence", async () => {
+  const owner = await authenticatedAgent("schedule-malformed@example.com");
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Malformed schedule workflow" });
+  const workflowId = workflow.body.data._id;
+
+  const created = await owner
+    .post(`/api/workflows/${workflowId}/schedules`)
+    .set("Origin", clientOrigin)
+    .send({
+      type: "daily",
+      timezone: "UTC",
+      time: "09:00",
+    });
+  assert.equal(created.status, 201);
+
+  const malformedDate = await owner
+    .patch(`/api/workflows/${workflowId}/schedules/${created.body.data._id}`)
+    .set("Origin", clientOrigin)
+    .send({ oneTimeAt: "not-a-date" });
+  assert.equal(malformedDate.status, 400);
+  assert.equal(malformedDate.body.error.code, "INVALID_SCHEDULE");
+
+  await assert.rejects(
+    Schedule.create({
+      workflowId,
+      ownerId: await User.findOne({ email: "schedule-malformed@example.com" }).then(
+        (user) => user._id,
+      ),
+      type: "daily",
+      timezone: "UTC",
+    }),
+    /time/i,
+  );
+
+  await assert.rejects(
+    Schedule.create({
+      workflowId,
+      ownerId: await User.findOne({ email: "schedule-malformed@example.com" }).then(
+        (user) => user._id,
+      ),
+      type: "interval",
+      timezone: "UTC",
+      intervalMinutes: 14,
+    }),
+    /15 minutes/i,
+  );
+
+  const directDaily = await Schedule.findOne({
+    workflowId,
+    ownerId: await User.findOne({
+      email: "schedule-malformed@example.com",
+    }).then((user) => user._id),
+  });
+  assert.ok(directDaily);
+
+  await assert.rejects(
+    Schedule.updateOne(
+      { _id: directDaily._id },
+      { $set: { intervalMinutes: 14 } },
+    ),
+    /interval must be an integer of at least 15 minutes/i,
+  );
+
+  await assert.rejects(
+    Schedule.updateOne(
+      { _id: directDaily._id },
+      { $unset: { time: 1 } },
+    ),
+    /time/i,
+  );
+
+  await assert.rejects(
+    Schedule.updateMany(
+      { workflowId },
+      { $set: { intervalMinutes: 14 } },
+    ),
+    /interval must be an integer of at least 15 minutes/i,
+  );
+
+  const generalActiveUpdate = await owner
+    .patch(`/api/workflows/${workflowId}/schedules/${created.body.data._id}`)
+    .set("Origin", clientOrigin)
+    .send({ active: false });
+  assert.equal(generalActiveUpdate.status, 400);
 });

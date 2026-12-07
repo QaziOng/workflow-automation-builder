@@ -34,3 +34,58 @@ export const workflowActivationSchema = z
   .strict();
 
 export const emptyWorkflowRequestSchema = z.object({}).strict();
+
+const ianaTimezoneSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .refine((timezone) => {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: timezone }).format();
+      return true;
+    } catch {
+      return false;
+    }
+  }, "Timezone must be a valid IANA timezone");
+
+const scheduleTimeSchema = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Time must use 24-hour HH:mm format");
+
+export const createScheduleSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120).default("Schedule"),
+    active: z.boolean().default(false),
+    type: z.enum(["oneTime", "interval", "daily", "weekly", "monthly"]),
+    timezone: ianaTimezoneSchema.default("UTC"),
+    oneTimeAt: z.string().optional(),
+    intervalMinutes: z.number().int().min(15).optional(),
+    startAt: z.string().optional(),
+    time: scheduleTimeSchema.optional(),
+    weekdays: z.array(z.number().int().min(0).max(6)).optional(),
+    dayOfMonth: z.number().int().min(1).max(31).optional(),
+  })
+  .strict();
+
+export const updateScheduleSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120).optional(),
+    type: z.enum(["oneTime", "interval", "daily", "weekly", "monthly"]).optional(),
+    timezone: ianaTimezoneSchema.optional(),
+    oneTimeAt: z.string().optional(),
+    intervalMinutes: z.number().int().min(15).optional(),
+    startAt: z.string().optional(),
+    time: scheduleTimeSchema.optional(),
+    weekdays: z.array(z.number().int().min(0).max(6)).optional(),
+    dayOfMonth: z.number().int().min(1).max(31).optional(),
+  })
+  .strict()
+  .refine((details) => Object.keys(details).length > 0, {
+    message: "At least one schedule detail must be provided",
+  });
+
+export const scheduleActivationSchema = z
+  .object({
+    active: z.boolean(),
+  })
+  .strict();

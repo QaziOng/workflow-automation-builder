@@ -11,12 +11,23 @@ import {
   setWorkflowActivation,
   updateWorkflow,
 } from "../controllers/workflow.controller.js";
+import {
+  createSchedule,
+  deleteSchedule,
+  getSchedule,
+  listSchedules,
+  setScheduleActivation,
+  updateSchedule,
+} from "../controllers/schedule.controller.js";
 import { requireAuth } from "../middleware/auth.middleware.js";
 import { validateBody } from "../middleware/validate-body.middleware.js";
 import {
   createWorkflowSchema,
   emptyWorkflowRequestSchema,
   manualExecutionSchema,
+  createScheduleSchema,
+  scheduleActivationSchema,
+  updateScheduleSchema,
   updateWorkflowSchema,
   workflowActivationSchema,
 } from "../schemas/workflow.schemas.js";
@@ -43,6 +54,24 @@ router.delete(
   validateBody(emptyWorkflowRequestSchema, { allowEmpty: true }),
   revokeWebhookCredential,
 );
+router.post(
+  "/:id/schedules",
+  validateBody(createScheduleSchema),
+  createSchedule,
+);
+router.get("/:id/schedules", listSchedules);
+router.get("/:id/schedules/:scheduleId", getSchedule);
+router.patch(
+  "/:id/schedules/:scheduleId",
+  validateBody(updateScheduleSchema),
+  updateSchedule,
+);
+router.patch(
+  "/:id/schedules/:scheduleId/activation",
+  validateBody(scheduleActivationSchema),
+  setScheduleActivation,
+);
+router.delete("/:id/schedules/:scheduleId", deleteSchedule);
 router.delete("/:id", deleteWorkflow);
 router.post(
   "/:id/execute",
