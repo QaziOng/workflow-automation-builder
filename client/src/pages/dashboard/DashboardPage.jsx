@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation } from "react-router-dom";
 
 import WorkflowDialog from "../../features/workflows/components/WorkflowDialog.jsx";
 import { useAuth } from "../../features/auth/useAuth.js";
+import { useConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
 import * as workflowService from "../../services/workflowService.js";
 import {
   getScheduleStatus,
@@ -11,6 +12,7 @@ import {
   scheduleStatusLabel,
   scheduleTypeLabel,
 } from "../../utils/schedule-display.js";
+import { getWorkflowTriggerStatus } from "../../utils/workflow-status.js";
 
 const buttonBase =
   "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border px-4 text-[13px] font-medium no-underline transition-colors duration-[140ms] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] disabled:cursor-wait disabled:opacity-60 motion-reduce:transition-none";
@@ -29,6 +31,7 @@ const scheduleStatusClasses = {
 function DashboardPage({ showAllWorkflows = false }) {
   const location = useLocation();
   const { user } = useAuth();
+  const { confirm, dialog: confirmationDialog } = useConfirmDialog();
   const [workflows, setWorkflows] = useState([]);
   const [workflowSchedules, setWorkflowSchedules] = useState({});
   const [visibleScheduleCounts, setVisibleScheduleCounts] = useState({});
@@ -231,9 +234,12 @@ function DashboardPage({ showAllWorkflows = false }) {
   }
 
   async function handleDeleteWorkflow(workflow) {
-    const confirmed = window.confirm(
-      `Delete "${workflow.name}"? This action cannot be undone.`,
-    );
+    const confirmed = await confirm({
+      title: "Delete workflow?",
+      message: `Delete "${workflow.name}"? This action cannot be undone.`,
+      confirmLabel: "Delete workflow",
+      destructive: true,
+    });
     if (!confirmed) {
       return;
     }
@@ -513,6 +519,12 @@ function DashboardPage({ showAllWorkflows = false }) {
                   };
                   const visibleScheduleCount =
                     visibleScheduleCounts[workflow._id] ?? schedulesPageSize;
+                  const triggerStatus = getWorkflowTriggerStatus(
+                    workflow,
+                    scheduleState.loading || scheduleState.error
+                      ? null
+                      : scheduleState.schedules,
+                  );
                   return (
                     <article
                       className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 border-b border-[#e5e5e7] px-6 py-5 last:border-b-0 max-[560px]:grid-cols-1 max-[560px]:gap-3 max-[560px]:p-4"
@@ -531,28 +543,24 @@ function DashboardPage({ showAllWorkflows = false }) {
                               {workflow.name}
                             </h3>
                             <span
-                              aria-label={
-                                workflow.active
-                                  ? "Webhook active"
-                                  : "Webhook inactive"
-                              }
+                              aria-label={triggerStatus.label}
                               className={`inline-flex items-center gap-2 text-xs font-normal ${
-                                workflow.active
+                                triggerStatus.active === true
                                   ? "text-[#166534]"
                                   : "text-[#525252]"
                               }`}
                             >
-                              <span
-                                aria-hidden="true"
-                                className={`size-2 rounded-full ${
-                                  workflow.active
-                                    ? "bg-[#16a34a]"
-                                    : "bg-[#a1a1aa]"
-                                }`}
-                              />
-                              {workflow.active
-                                ? "Webhook active"
-                                : "Webhook inactive"}
+                              {triggerStatus.active !== null && (
+                                <span
+                                  aria-hidden="true"
+                                  className={`size-2 rounded-full ${
+                                    triggerStatus.active
+                                      ? "bg-[#16a34a]"
+                                      : "bg-[#a1a1aa]"
+                                  }`}
+                                />
+                              )}
+                              {triggerStatus.label}
                             </span>
                           </div>
                           {workflow.description && (
@@ -701,6 +709,7 @@ function DashboardPage({ showAllWorkflows = false }) {
           workflow={dialogWorkflow}
         />
       )}
+      {confirmationDialog}
     </div>
   );
 }

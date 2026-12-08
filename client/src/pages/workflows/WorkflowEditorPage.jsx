@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   addEdge,
   MarkerType,
@@ -9,6 +9,7 @@ import {
 } from "@xyflow/react";
 
 import NodeConfigurationPanel from "../../features/workflows/components/NodeConfigurationPanel.jsx";
+import { useConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
 import WorkflowCanvas from "../../features/workflows/components/WorkflowCanvas.jsx";
 import WorkflowNodeIcon from "../../features/workflows/components/WorkflowNodeIcon.jsx";
 import { API_BASE_URL } from "../../services/apiClient.js";
@@ -47,6 +48,8 @@ function WorkflowEditorPage() {
 }
 
 function WorkflowEditor({ workflowId }) {
+  const navigate = useNavigate();
+  const { confirm, dialog: confirmationDialog } = useConfirmDialog();
   const [workflow, setWorkflow] = useState(null);
   const [paletteOrder, setPaletteOrder] = useState(() => {
     try {
@@ -154,12 +157,18 @@ function WorkflowEditor({ workflowId }) {
       window.location.href,
     );
 
-    function handlePopState() {
-      if (
-        !globalThis.confirm(
-          "Your workflow has unsaved changes. Choose OK to leave without saving, or Cancel to stay and save.",
-        )
-      ) {
+    let isConfirmingLeave = false;
+
+    async function handlePopState() {
+      if (isConfirmingLeave) return;
+      isConfirmingLeave = true;
+      const confirmed = await confirm({
+        title: "Leave without saving?",
+        message: "Leaving now will discard your unsaved changes.",
+        confirmLabel: "Leave editor",
+        cancelLabel: "Stay in editor",
+      });
+      if (!confirmed) {
         const currentState = window.history.state || {};
         window.history.pushState(
           {
@@ -170,6 +179,7 @@ function WorkflowEditor({ workflowId }) {
           "",
           window.location.href,
         );
+        isConfirmingLeave = false;
         return;
       }
 
@@ -192,7 +202,7 @@ function WorkflowEditor({ workflowId }) {
         window.history.back();
       }
     };
-  }, [hasUnsavedChanges, workflowId]);
+  }, [confirm, hasUnsavedChanges, workflowId]);
 
   useEffect(() => {
     let isMounted = true;
@@ -371,14 +381,17 @@ function WorkflowEditor({ workflowId }) {
     setSaveError("");
   }
 
-  function deleteNode(nodeId) {
+  async function deleteNode(nodeId) {
     const node = nodes.find(({ id }) => id === nodeId);
-    if (
-      !node ||
-      !globalThis.confirm(
-        `Delete "${node.data?.label || node.type}" node? This change will not be saved until you save the workflow.`,
-      )
-    ) {
+    if (!node) return;
+
+    const confirmed = await confirm({
+      title: "Delete node?",
+      message: `Delete "${node.data?.label || node.type}"? This change will not be saved until you save the workflow.`,
+      confirmLabel: "Delete node",
+      destructive: true,
+    });
+    if (!confirmed) {
       return;
     }
 
@@ -395,9 +408,9 @@ function WorkflowEditor({ workflowId }) {
     setSaveError("");
   }
 
-  function deleteSelectedNode() {
+  async function deleteSelectedNode() {
     if (selectedNode) {
-      deleteNode(selectedNode.id);
+      await deleteNode(selectedNode.id);
     }
   }
 
@@ -636,11 +649,13 @@ function WorkflowEditor({ workflowId }) {
   }
 
   async function revokeCredential() {
-    if (
-      !globalThis.confirm(
-        "Revoke this webhook credential? Revocation will deactivate the webhook.",
-      )
-    ) {
+    const confirmed = await confirm({
+      title: "Revoke webhook credential?",
+      message: "Revocation will deactivate the webhook.",
+      confirmLabel: "Revoke credential",
+      destructive: true,
+    });
+    if (!confirmed) {
       return;
     }
     if (isWebhookBusy || isSaving || isExecuting) {
@@ -806,7 +821,16 @@ function WorkflowEditor({ workflowId }) {
   }
 
   async function cancelSchedule(scheduleId) {
-    if (schedulesBusy || !globalThis.confirm("Cancel this schedule?")) {
+    if (schedulesBusy) {
+      return;
+    }
+    const confirmed = await confirm({
+      title: "Cancel schedule?",
+      message: "This schedule will no longer run.",
+      confirmLabel: "Cancel schedule",
+      destructive: true,
+    });
+    if (!confirmed) {
       return;
     }
     setSchedulesBusy(true);
@@ -829,14 +853,17 @@ function WorkflowEditor({ workflowId }) {
     }
   }
 
-  function deleteSchedule(scheduleId) {
-    if (
-      schedulesBusy ||
-      isSaving ||
-      !globalThis.confirm(
-        "Mark this schedule for deletion? It will be deleted when you save the workflow.",
-      )
-    ) {
+  async function deleteSchedule(scheduleId) {
+    if (schedulesBusy || isSaving) {
+      return;
+    }
+    const confirmed = await confirm({
+      title: "Delete schedule?",
+      message: "It will be deleted when you save the workflow.",
+      confirmLabel: "Delete schedule",
+      destructive: true,
+    });
+    if (!confirmed) {
       return;
     }
     setPendingScheduleChanges((current) => {
@@ -897,7 +924,7 @@ function WorkflowEditor({ workflowId }) {
         <Link
           aria-label="Back to dashboard"
           className="inline-flex shrink-0 items-center gap-2 text-[13px] font-medium text-[#525252] no-underline hover:text-[#285dc4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
-          onClick={(event) => {
+          onClick={async (event) => {
             if (
               !hasUnsavedChanges ||
               event.defaultPrevented ||
@@ -910,13 +937,14 @@ function WorkflowEditor({ workflowId }) {
               return;
             }
 
-            if (
-              !globalThis.confirm(
-                "Your workflow has unsaved changes. Choose OK to leave without saving, or Cancel to stay and save.",
-              )
-            ) {
-              event.preventDefault();
-            }
+            event.preventDefault();
+            const confirmed = await confirm({
+              title: "Leave without saving?",
+              message: "Leaving now will discard your unsaved changes.",
+              confirmLabel: "Leave editor",
+              cancelLabel: "Stay in editor",
+            });
+            if (confirmed) navigate("/dashboard");
           }}
           to="/dashboard"
         >
@@ -1442,6 +1470,7 @@ function WorkflowEditor({ workflowId }) {
           onLoadMoreSchedules={loadMoreSchedules}
         />
       </div>
+      {confirmationDialog}
     </main>
   );
 }
