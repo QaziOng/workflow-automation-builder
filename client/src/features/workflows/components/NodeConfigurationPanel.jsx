@@ -173,8 +173,7 @@ function NodeConfigurationPanel({
                     const status = getScheduleStatus(schedule);
                     const actions = getScheduleActions(schedule);
                     const isDraft = Boolean(schedule._draftAction);
-                    const isPendingDelete =
-                      schedule._draftAction === "delete";
+                    const isPendingDelete = schedule._draftAction === "delete";
                     return (
                       <div
                         className="grid gap-2 rounded-lg border border-[#e5e5e7] p-2"
@@ -290,9 +289,7 @@ function NodeConfigurationPanel({
                                 <button
                                   className="min-h-9 rounded-lg border border-[#f0d2d5] bg-white px-3 text-xs font-medium text-[#b42332] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                                   disabled={schedulesBusy}
-                                  onClick={() =>
-                                    onCancelSchedule(schedule._id)
-                                  }
+                                  onClick={() => onCancelSchedule(schedule._id)}
                                   type="button"
                                 >
                                   Cancel
@@ -302,9 +299,7 @@ function NodeConfigurationPanel({
                                 <button
                                   className="min-h-9 rounded-lg border border-[#f0d2d5] bg-white px-3 text-xs font-medium text-[#b42332] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                                   disabled={schedulesBusy}
-                                  onClick={() =>
-                                    onDeleteSchedule(schedule._id)
-                                  }
+                                  onClick={() => onDeleteSchedule(schedule._id)}
                                   type="button"
                                 >
                                   Delete

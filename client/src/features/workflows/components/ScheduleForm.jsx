@@ -44,11 +44,7 @@ export default function ScheduleForm({
         values.timezone,
       );
     }
-    if (
-      values.type === "interval" &&
-      values.startDate &&
-      values.startTime
-    ) {
+    if (values.type === "interval" && values.startDate && values.startTime) {
       return resolveLocalDateTime(
         values.startDate,
         values.startTime,
@@ -89,18 +85,12 @@ export default function ScheduleForm({
         onCancel();
       }
     } catch (submitError) {
-      setFormError(
-        submitError.message || "Unable to validate this schedule.",
-      );
+      setFormError(submitError.message || "Unable to validate this schedule.");
     }
   }
 
   return (
-    <form
-      className="grid gap-4"
-      noValidate
-      onSubmit={submit}
-    >
+    <form className="grid gap-4" noValidate onSubmit={submit}>
       <label className="grid gap-1 text-xs font-medium text-[#525252]">
         <span>Name</span>
         <input
@@ -215,7 +205,9 @@ export default function ScheduleForm({
               <span>Date</span>
               <input
                 className={inputClass}
-                onChange={(event) => updateValue("startDate", event.target.value)}
+                onChange={(event) =>
+                  updateValue("startDate", event.target.value)
+                }
                 type="date"
                 value={values.startDate}
               />
@@ -224,7 +216,9 @@ export default function ScheduleForm({
               <span>Time</span>
               <input
                 className={inputClass}
-                onChange={(event) => updateValue("startTime", event.target.value)}
+                onChange={(event) =>
+                  updateValue("startTime", event.target.value)
+                }
                 step="60"
                 type="time"
                 value={values.startTime}
@@ -287,7 +281,9 @@ export default function ScheduleForm({
               className={inputClass}
               max="31"
               min="1"
-              onChange={(event) => updateValue("dayOfMonth", event.target.value)}
+              onChange={(event) =>
+                updateValue("dayOfMonth", event.target.value)
+              }
               required
               step="1"
               type="number"
