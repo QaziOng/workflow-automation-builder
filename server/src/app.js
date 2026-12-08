@@ -7,6 +7,7 @@ import authRoutes from "./routes/auth.routes.js";
 import healthRoutes from "./routes/health.routes.js";
 import webhookRoutes from "./routes/webhook.routes.js";
 import workflowRoutes from "./routes/workflow.routes.js";
+import executionRoutes from "./routes/execution.routes.js";
 import { getClientOrigin } from "./config/environment.js";
 import { errorHandler } from "./middleware/error.middleware.js";
 import { originProtection } from "./middleware/origin.middleware.js";
@@ -28,6 +29,7 @@ app.use("/api/health", healthRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/webhooks", webhookRoutes);
 app.use("/api/workflows", workflowRoutes);
+app.use("/api/executions", executionRoutes);
 
 app.use((req, res) => {
   res

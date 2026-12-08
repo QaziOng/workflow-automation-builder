@@ -9,6 +9,15 @@ export function AuthProvider({ children }) {
   const [initializationError, setInitializationError] = useState("");
 
   useEffect(() => {
+    function clearUser() {
+      setUser(null);
+    }
+
+    window.addEventListener("auth:unauthorized", clearUser);
+    return () => window.removeEventListener("auth:unauthorized", clearUser);
+  }, []);
+
+  useEffect(() => {
     let isMounted = true;
 
     async function restoreUser() {

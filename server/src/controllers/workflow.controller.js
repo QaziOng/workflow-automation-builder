@@ -202,3 +202,57 @@ export async function executeWorkflowManually(req, res) {
     },
   });
 }
+
+export async function listWorkflowExecutions(req, res) {
+  validateWorkflowId(req.params.id);
+
+  const workflowExists = await Workflow.exists({
+    _id: req.params.id,
+    ownerId: req.user._id,
+  });
+  if (!workflowExists) {
+    throw workflowNotFound();
+  }
+
+  const page = Number.parseInt(req.query.page || "1", 10);
+  const limit = Number.parseInt(req.query.limit || "20", 10);
+  if (
+    !Number.isInteger(page) ||
+    page < 1 ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > 100
+  ) {
+    throw httpError(
+      400,
+      "INVALID_PAGINATION",
+      "Pagination requires page >= 1 and limit between 1 and 100",
+    );
+  }
+
+  const filter = { workflowId: req.params.id, ownerId: req.user._id };
+  const [executions, total] = await Promise.all([
+    Execution.find(filter)
+      .sort({ startedAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .select(
+        "workflowId triggerType status scheduleId occurrenceId scheduledFor scheduleTimezone startedAt completedAt durationMs snapshot.name",
+      )
+      .lean(),
+    Execution.countDocuments(filter),
+  ]);
+
+  return res.status(200).json({
+    data: {
+      executions,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+        hasNextPage: page * limit < total,
+      },
+    },
+  });
+}

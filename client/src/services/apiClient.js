@@ -1,5 +1,5 @@
 export const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || "http://localhost:5000/api"
+  import.meta.env?.VITE_API_BASE_URL || "http://localhost:5000/api"
 ).replace(/\/+$/, "");
 
 export class ApiError extends Error {
@@ -53,6 +53,14 @@ export async function apiRequest(path, options = {}) {
 
   if (!response.ok) {
     const apiError = responseBody?.error;
+    if (
+      response.status === 401 &&
+      ["UNAUTHENTICATED", "INVALID_TOKEN"].includes(apiError?.code) &&
+      typeof window !== "undefined"
+    ) {
+      window.dispatchEvent(new Event("auth:unauthorized"));
+    }
+
     throw new ApiError(
       apiError?.message || `Request failed with status ${response.status}.`,
       {

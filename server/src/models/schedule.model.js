@@ -84,6 +84,26 @@ const scheduleSchema = new mongoose.Schema(
     claimToken: { type: String, default: null },
     claimedAt: Date,
     leaseExpiresAt: Date,
+    coordinationEpoch: {
+      type: Number,
+      required: true,
+      default: 0,
+      min: 0,
+    },
+    coordinationState: {
+      type: String,
+      required: true,
+      enum: ["idle", "fencing"],
+      default: "idle",
+    },
+    pendingFence: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
+    dispatchReservation: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
   },
   {
     timestamps: true,
@@ -123,6 +143,13 @@ scheduleSchema.index(
 scheduleSchema.index(
   { claimedBy: 1, leaseExpiresAt: 1 },
   { name: "schedule_lease_claim" },
+);
+scheduleSchema.index(
+  { runningOccurrenceId: 1 },
+  {
+    partialFilterExpression: { runningOccurrenceId: { $type: "objectId" } },
+    name: "schedule_running_occurrence_recovery",
+  },
 );
 
 scheduleSchema.pre("validate", function synchronizeActiveStatus() {

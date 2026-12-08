@@ -48,11 +48,19 @@ async function shutdown(signal) {
   console.log(`Received ${signal}; stopping scheduler`);
   stopScheduler();
   if (httpServer) {
-    httpServer.close();
+    await Promise.race([
+      new Promise((resolve) => httpServer.close(resolve)),
+      new Promise((resolve) =>
+        setTimeout(resolve, SCHEDULER_SHUTDOWN_GRACE_MS),
+      ),
+    ]);
+    if (typeof httpServer.closeAllConnections === "function") {
+      httpServer.closeAllConnections();
+    }
   }
   await waitForActiveExecutions(SCHEDULER_SHUTDOWN_GRACE_MS);
   await markActiveExecutionsUncertain();
-  setTimeout(() => process.exit(0), 100).unref();
+  process.exit(0);
 }
 
 process.once("SIGINT", () => void shutdown("SIGINT"));

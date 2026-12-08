@@ -21,6 +21,11 @@ const workflowExecutionLockSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
+workflowExecutionLockSchema.index(
+  { ownerToken: 1, expiresAt: 1 },
+  { name: "workflow_lock_recovery" },
+);
+
 const WorkflowExecutionLock = mongoose.model(
   "WorkflowExecutionLock",
   workflowExecutionLockSchema,

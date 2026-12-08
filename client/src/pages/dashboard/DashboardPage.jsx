@@ -1,20 +1,37 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 
 import WorkflowDialog from "../../features/workflows/components/WorkflowDialog.jsx";
 import { useAuth } from "../../features/auth/useAuth.js";
 import * as workflowService from "../../services/workflowService.js";
+import {
+  getScheduleStatus,
+  scheduleNextRunSummary,
+  scheduleRecurrenceSummary,
+  scheduleStatusLabel,
+  scheduleTypeLabel,
+} from "../../utils/schedule-display.js";
 
 const buttonBase =
   "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border px-4 text-[13px] font-medium no-underline transition-colors duration-[140ms] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] disabled:cursor-wait disabled:opacity-60 motion-reduce:transition-none";
 const primaryButtonClass = `${buttonBase} border-transparent bg-[#285dc4] text-white hover:bg-[#214eaa]`;
 const secondaryButtonClass = `${buttonBase} border-[#d4d4d8] bg-white text-[#404040] hover:border-[#a1a1aa] hover:bg-[#f4f4f5]`;
 const dangerButtonClass = `${buttonBase} border-[#f0d2d5] bg-white text-[#b42332] hover:bg-[#fff5f5]`;
+const schedulesPageSize = 5;
+const scheduleStatusClasses = {
+  active: "bg-[#e9f7ef] text-[#24784e]",
+  paused: "bg-[#f4f4f5] text-[#525252]",
+  completed: "bg-[#e8f1ff] text-[#285dc4]",
+  cancelled: "bg-[#fff1f2] text-[#b42332]",
+  unknown: "bg-[#f4f4f5] text-[#525252]",
+};
 
 function DashboardPage({ showAllWorkflows = false }) {
   const location = useLocation();
   const { user } = useAuth();
   const [workflows, setWorkflows] = useState([]);
+  const [workflowSchedules, setWorkflowSchedules] = useState({});
+  const [visibleScheduleCounts, setVisibleScheduleCounts] = useState({});
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [dialogWorkflow, setDialogWorkflow] = useState(null);
@@ -28,14 +45,65 @@ function DashboardPage({ showAllWorkflows = false }) {
       : "",
   );
 
+  const loadVisibleSchedules = useCallback(
+    async (workflowList, isCurrent = () => true) => {
+      const visibleWorkflows = showAllWorkflows
+        ? workflowList
+        : workflowList.slice(0, 3);
+      setWorkflowSchedules(
+        Object.fromEntries(
+          visibleWorkflows.map((workflow) => [
+            workflow._id,
+            { schedules: [], loading: true, error: "" },
+          ]),
+        ),
+      );
+
+      await Promise.all(
+        visibleWorkflows.map(async (workflow) => {
+          try {
+            const schedules = await workflowService.listSchedules(workflow._id);
+            if (isCurrent()) {
+              setWorkflowSchedules((current) => ({
+                ...current,
+                [workflow._id]: {
+                  schedules: Array.isArray(schedules) ? schedules : [],
+                  loading: false,
+                  error: "",
+                },
+              }));
+            }
+          } catch (error) {
+            if (isCurrent()) {
+              setWorkflowSchedules((current) => ({
+                ...current,
+                [workflow._id]: {
+                  schedules: [],
+                  loading: false,
+                  error: error.message || "Unable to load schedules.",
+                },
+              }));
+            }
+          }
+        }),
+      );
+    },
+    [showAllWorkflows],
+  );
+
   useEffect(() => {
     let isMounted = true;
 
     async function fetchWorkflows() {
+      setIsLoading(true);
+      setLoadError("");
       try {
         const result = await workflowService.listWorkflows();
         if (isMounted) {
-          setWorkflows(result);
+          const loadedWorkflows = Array.isArray(result) ? result : [];
+          setWorkflows(loadedWorkflows);
+          setIsLoading(false);
+          await loadVisibleSchedules(loadedWorkflows, () => isMounted);
         }
       } catch (error) {
         if (isMounted) {
@@ -53,19 +121,50 @@ function DashboardPage({ showAllWorkflows = false }) {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [loadVisibleSchedules]);
 
   async function loadWorkflows() {
     setIsLoading(true);
     setLoadError("");
+    setWorkflowSchedules({});
 
     try {
       const result = await workflowService.listWorkflows();
-      setWorkflows(result);
+      const loadedWorkflows = Array.isArray(result) ? result : [];
+      setWorkflows(loadedWorkflows);
+      setIsLoading(false);
+      await loadVisibleSchedules(loadedWorkflows);
     } catch (error) {
       setLoadError(error.message || "Unable to load workflows.");
     } finally {
       setIsLoading(false);
+    }
+  }
+
+  async function retryWorkflowSchedules(workflow) {
+    setWorkflowSchedules((current) => ({
+      ...current,
+      [workflow._id]: { schedules: [], loading: true, error: "" },
+    }));
+    try {
+      const schedules = await workflowService.listSchedules(workflow._id);
+      setWorkflowSchedules((current) => ({
+        ...current,
+        [workflow._id]: {
+          schedules: Array.isArray(schedules) ? schedules : [],
+          loading: false,
+          error: "",
+        },
+      }));
+    } catch (error) {
+      setWorkflowSchedules((current) => ({
+        ...current,
+        [workflow._id]: {
+          schedules: [],
+          loading: false,
+          error: error.message || "Unable to load schedules.",
+        },
+      }));
     }
   }
 
@@ -112,6 +211,14 @@ function DashboardPage({ showAllWorkflows = false }) {
           createdWorkflow,
           ...currentWorkflows,
         ]);
+        setWorkflowSchedules((current) => ({
+          ...current,
+          [createdWorkflow._id]: {
+            schedules: [],
+            loading: false,
+            error: "",
+          },
+        }));
         setNotice("Workflow created.");
       }
 
@@ -140,6 +247,11 @@ function DashboardPage({ showAllWorkflows = false }) {
       setWorkflows((currentWorkflows) =>
         currentWorkflows.filter((item) => item._id !== workflow._id),
       );
+      setWorkflowSchedules((current) => {
+        const remaining = { ...current };
+        delete remaining[workflow._id];
+        return remaining;
+      });
       setNotice(`"${workflow.name}" was deleted.`);
     } catch (error) {
       setActionError(error.message || "Unable to delete workflow.");
@@ -158,7 +270,7 @@ function DashboardPage({ showAllWorkflows = false }) {
 
   return (
     <div className="flex min-h-screen bg-[#fafafa] text-[#171717] max-[760px]:block">
-      <aside className="flex w-64 shrink-0 flex-col border-r border-[#e5e5e7] bg-white px-4 pb-4 pt-6 max-[760px]:w-full max-[760px]:border-r-0 max-[760px]:border-b max-[760px]:px-5 max-[760px]:py-4">
+      <aside className="sticky top-0 flex h-screen w-64 shrink-0 flex-col border-r border-[#e5e5e7] bg-white px-4 pb-4 pt-6 max-[760px]:static max-[760px]:h-auto max-[760px]:w-full max-[760px]:self-auto max-[760px]:border-r-0 max-[760px]:border-b max-[760px]:px-5 max-[760px]:py-4">
         <Link
           className="mx-2 mb-8 flex items-center gap-2 text-base font-semibold text-[#171717] no-underline max-[760px]:mx-0 max-[760px]:mb-3"
           to="/dashboard"
@@ -328,11 +440,6 @@ function DashboardPage({ showAllWorkflows = false }) {
               >
                 {showAllWorkflows ? "All workflows" : "Recent workflows"}
               </h2>
-              <p className="mt-1 text-[13px] text-[#525252]">
-                {showAllWorkflows
-                  ? "Your workflows, most recently updated first."
-                  : "Your 3 most recently updated workflows."}
-              </p>
             </div>
             {!showAllWorkflows && workflows.length > 3 && (
               <Link
@@ -397,78 +504,188 @@ function DashboardPage({ showAllWorkflows = false }) {
             </div>
           ) : (
             <div className="grid">
-              {(showAllWorkflows ? workflows : workflows.slice(0, 3)).map((workflow) => (
-                <article
-                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 border-b border-[#e5e5e7] px-6 py-5 last:border-b-0 max-[560px]:grid-cols-1 max-[560px]:gap-3 max-[560px]:p-4"
-                  key={workflow._id}
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span
-                      aria-hidden="true"
-                      className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#f4f4f5] text-[#525252]"
+              {(showAllWorkflows ? workflows : workflows.slice(0, 3)).map(
+                (workflow) => {
+                  const scheduleState = workflowSchedules[workflow._id] || {
+                    schedules: [],
+                    loading: true,
+                    error: "",
+                  };
+                  const visibleScheduleCount =
+                    visibleScheduleCounts[workflow._id] ?? schedulesPageSize;
+                  return (
+                    <article
+                      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 border-b border-[#e5e5e7] px-6 py-5 last:border-b-0 max-[560px]:grid-cols-1 max-[560px]:gap-3 max-[560px]:p-4"
+                      key={workflow._id}
                     >
-                      <WorkflowGlyph />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="mb-1 flex min-w-0 items-center gap-2">
-                        <h3 className="truncate text-sm font-medium text-[#171717]">
-                          {workflow.name}
-                        </h3>
+                      <div className="flex min-w-0 items-center gap-3">
                         <span
-                          aria-label={workflow.active ? "Active" : "Draft"}
-                          className={`inline-flex items-center gap-2 text-xs font-normal ${
-                            workflow.active
-                              ? "text-[#166534]"
-                              : "text-[#525252]"
-                          }`}
+                          aria-hidden="true"
+                          className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#f4f4f5] text-[#525252]"
                         >
-                          <span
-                            aria-hidden="true"
-                            className={`size-2 rounded-full ${
-                              workflow.active ? "bg-[#16a34a]" : "bg-[#a1a1aa]"
-                            }`}
-                          />
-                          {workflow.active ? "Active" : "Draft"}
+                          <WorkflowGlyph />
                         </span>
+                        <div className="min-w-0">
+                          <div className="mb-1 flex min-w-0 items-center gap-2">
+                            <h3 className="truncate text-sm font-medium text-[#171717]">
+                              {workflow.name}
+                            </h3>
+                            <span
+                              aria-label={
+                                workflow.active
+                                  ? "Webhook active"
+                                  : "Webhook inactive"
+                              }
+                              className={`inline-flex items-center gap-2 text-xs font-normal ${
+                                workflow.active
+                                  ? "text-[#166534]"
+                                  : "text-[#525252]"
+                              }`}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className={`size-2 rounded-full ${
+                                  workflow.active
+                                    ? "bg-[#16a34a]"
+                                    : "bg-[#a1a1aa]"
+                                }`}
+                              />
+                              {workflow.active
+                                ? "Webhook active"
+                                : "Webhook inactive"}
+                            </span>
+                          </div>
+                          {workflow.description && (
+                            <p className="truncate text-[13px] leading-[1.5] text-[#525252]">
+                              {workflow.description}
+                            </p>
+                          )}
+                          <p className="mt-1 truncate text-xs tabular-nums text-[#737373]">
+                            Updated {formatUpdatedAt(workflow.updatedAt)} ·{" "}
+                            {workflow.nodes?.length || 0} nodes
+                          </p>
+                        </div>
                       </div>
-                      {workflow.description && (
-                        <p className="truncate text-[13px] leading-[1.5] text-[#525252]">
-                          {workflow.description}
-                        </p>
-                      )}
-                      <p className="mt-1 truncate text-xs tabular-nums text-[#737373]">
-                        Updated {formatUpdatedAt(workflow.updatedAt)} ·{" "}
-                        {workflow.nodes?.length || 0} nodes
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-end gap-2 max-[560px]:justify-start">
-                    <Link
-                      className="text-xs font-medium text-[#285dc4] underline-offset-[3px] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
-                      to={`/workflows/${encodeURIComponent(workflow._id)}`}
-                    >
-                      Open
-                    </Link>
-                    <button
-                      className={`${secondaryButtonClass} min-h-9 px-3 text-xs`}
-                      onClick={() => openEditDialog(workflow)}
-                      type="button"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      className={`${dangerButtonClass} min-h-9 px-3 text-xs`}
-                      disabled={deletingWorkflowId === workflow._id}
-                      onClick={() => handleDeleteWorkflow(workflow)}
-                      type="button"
-                    >
-                      {deletingWorkflowId === workflow._id
-                        ? "Deleting…"
-                        : "Delete"}
-                    </button>
-                  </div>
-                </article>
-              ))}
+                      <div className="flex items-center justify-end gap-2 max-[560px]:justify-start">
+                        <Link
+                          className="text-xs font-medium text-[#285dc4] underline-offset-[3px] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                          to={`/workflows/${encodeURIComponent(workflow._id)}`}
+                        >
+                          Open
+                        </Link>
+                        <button
+                          className={`${secondaryButtonClass} min-h-9 px-3 text-xs`}
+                          onClick={() => openEditDialog(workflow)}
+                          type="button"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          className={`${dangerButtonClass} min-h-9 px-3 text-xs`}
+                          disabled={deletingWorkflowId === workflow._id}
+                          onClick={() => handleDeleteWorkflow(workflow)}
+                          type="button"
+                        >
+                          {deletingWorkflowId === workflow._id
+                            ? "Deleting…"
+                            : "Delete"}
+                        </button>
+                      </div>
+                      <details
+                        aria-label={`Schedules for ${workflow.name}`}
+                        className="col-span-full border-t border-[#f0f0f1] pt-3"
+                      >
+                        <summary className="cursor-pointer text-xs font-medium text-[#525252]">
+                          Schedules
+                        </summary>
+                        <div className="mt-2 grid gap-2">
+                          {scheduleState.loading ? (
+                            <p
+                              className="m-0 text-xs text-[#737373]"
+                              role="status"
+                            >
+                              Loading schedules…
+                            </p>
+                          ) : scheduleState.error ? (
+                            <div className="grid justify-items-start gap-2">
+                              <p
+                                className="m-0 text-xs text-[#b42332]"
+                                role="alert"
+                              >
+                                {scheduleState.error}
+                              </p>
+                              <button
+                                className={`${secondaryButtonClass} min-h-8 px-3 text-xs`}
+                                onClick={() => retryWorkflowSchedules(workflow)}
+                                type="button"
+                              >
+                                Retry
+                              </button>
+                            </div>
+                          ) : scheduleState.schedules.length === 0 ? (
+                            <p className="m-0 text-xs text-[#737373]">
+                              No schedules for this workflow.
+                            </p>
+                          ) : (
+                            <>
+                              <ul className="m-0 grid gap-2 p-0">
+                                {scheduleState.schedules
+                                  .slice(0, visibleScheduleCount)
+                                  .map((schedule) => {
+                                    const status = getScheduleStatus(schedule);
+                                    return (
+                                      <li
+                                        className="grid gap-1 rounded-lg bg-[#fafafa] px-3 py-2"
+                                        key={schedule._id}
+                                      >
+                                        <div className="flex flex-wrap items-center gap-2">
+                                          <strong className="text-xs font-medium text-[#404040]">
+                                            {schedule.name} ·{" "}
+                                            {scheduleTypeLabel(schedule.type)}
+                                          </strong>
+                                          <span
+                                            className={`rounded-md px-2 py-1 text-[11px] font-medium ${scheduleStatusClasses[status]}`}
+                                          >
+                                            {scheduleStatusLabel(status)}
+                                          </span>
+                                        </div>
+                                        <span className="text-xs text-[#737373]">
+                                          {scheduleRecurrenceSummary(schedule)}
+                                        </span>
+                                        <span className="text-xs text-[#737373]">
+                                          Next:{" "}
+                                          {scheduleNextRunSummary(schedule)} (
+                                          {schedule.timezone || "UTC"})
+                                        </span>
+                                      </li>
+                                    );
+                                  })}
+                              </ul>
+                              {visibleScheduleCount <
+                                scheduleState.schedules.length && (
+                                <button
+                                  className="min-h-9 rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium text-[#404040]"
+                                  onClick={() =>
+                                    setVisibleScheduleCounts((current) => ({
+                                      ...current,
+                                      [workflow._id]:
+                                        visibleScheduleCount +
+                                        schedulesPageSize,
+                                    }))
+                                  }
+                                  type="button"
+                                >
+                                  Load more
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </details>
+                    </article>
+                  );
+                },
+              )}
             </div>
           )}
         </section>

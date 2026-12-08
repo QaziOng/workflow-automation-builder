@@ -54,8 +54,16 @@ export function revokeWebhookCredential(id) {
   });
 }
 
-export function listSchedules(id) {
-  return apiRequest(`/workflows/${encodeURIComponent(id)}/schedules`);
+export function listSchedules(id, options) {
+  const query = options
+    ? `?${new URLSearchParams({
+        page: String(options.page ?? 1),
+        limit: String(options.limit ?? 3),
+      }).toString()}`
+    : "";
+  return apiRequest(
+    `/workflows/${encodeURIComponent(id)}/schedules${query}`,
+  );
 }
 
 export function createSchedule(id, details) {
@@ -83,5 +91,25 @@ export function deleteSchedule(id, scheduleId) {
   return apiRequest(
     `/workflows/${encodeURIComponent(id)}/schedules/${encodeURIComponent(scheduleId)}`,
     { method: "DELETE" },
+  );
+}
+
+export function cancelSchedule(id, scheduleId) {
+  return apiRequest(
+    `/workflows/${encodeURIComponent(id)}/schedules/${encodeURIComponent(scheduleId)}/cancel`,
+    { method: "POST" },
+  );
+}
+
+export function listExecutions(id, { page = 1, limit = 20 } = {}) {
+  const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+  return apiRequest(
+    `/workflows/${encodeURIComponent(id)}/executions?${params.toString()}`,
+  );
+}
+
+export function getExecution(executionId) {
+  return apiRequest(
+    `/executions/${encodeURIComponent(executionId)}`,
   );
 }

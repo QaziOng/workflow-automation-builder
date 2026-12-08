@@ -1,8 +1,8 @@
 # Dynamic Workflow Automation Builder
 
-Dynamic Workflow Automation Builder is a web application for creating and visually editing workflow graphs. Users can register, sign in, manage their own workflows, add and configure trigger, action, and condition nodes, connect them, and save and reopen the graph. The backend synchronously executes reachable nodes for manual runs and authenticated webhook triggers.
+Dynamic Workflow Automation Builder is a web application for creating, scheduling, and visually editing workflow graphs. Users can register, manage their own workflows, configure manual, webhook, and scheduled triggers, and inspect persisted execution history. The backend executes reachable nodes through a shared execution engine.
 
-[Open the standalone user guide](docs/user-guide.html) for step-by-step instructions and practical workflow examples.
+[Open the quick user guide](docs/user-guide.html) or the [detailed workflow cookbook](docs/complete-user-guide.html) for setup walkthroughs, node configuration, schedules, test inputs, and real-world examples.
 
 ## Technology Stack
 
@@ -25,10 +25,10 @@ client/
 server/
   src/
     config/            Environment and MongoDB connection
-    controllers/       Authentication and workflow request handlers
+    controllers/       Authentication, workflow, schedule, and execution handlers
     middleware/        Authentication, origin checks, body validation, and errors
-    models/            Mongoose User and Workflow models
-    routes/            Health, authentication, and workflow Express routes
+    models/            User, Workflow, Schedule, Execution, occurrence, and lock models
+    routes/            Health, authentication, workflow, and execution routes
     schemas/           Zod request-body schemas
     utils/             Shared HTTP error helper
   test/                API integration tests
@@ -72,7 +72,7 @@ Edit `server/.env` and set `MONGODB_URI` to your MongoDB connection string and `
 | `SCHEDULER_LEASE_MS` | Scheduled execution lease duration in milliseconds; defaults to `30000`. |
 | `SCHEDULER_RENEW_INTERVAL_MS` | Lease renewal interval in milliseconds; defaults to `5000`. |
 | `SCHEDULER_BATCH_SIZE` | Maximum due schedules claimed per poll; defaults to `20`. |
-| `SCHEDULER_SHUTDOWN_GRACE_MS` | Bounded shutdown grace period for active scheduled executions; defaults to `5000`. |
+| `SCHEDULER_SHUTDOWN_GRACE_MS` | Bounded shutdown grace period for active scheduled executions; defaults to `30000`. |
 | `SMTP_HOST` | Gmail SMTP host; defaults to `smtp.gmail.com`. |
 | `SMTP_PORT` | Gmail SMTP port; defaults to `465`. |
 | `SMTP_SECURE` | Set to `true` for implicit TLS; defaults to `true`. |
@@ -85,6 +85,11 @@ throughout execution. `SCHEDULER_RENEW_INTERVAL_MS` must be strictly shorter
 than `SCHEDULER_LEASE_MS`. `WORKFLOW_EXECUTION_TIMEOUT_MS` should fit within
 the lease renewal cycle; shutdown grace gives active executions time to finish
 before unresolved scheduled executions are marked uncertain.
+
+This implementation uses atomic updates rather than transactions. MongoDB
+replica-set or sharded-cluster deployment and transaction support are not
+assumed. Distributed safety has not been proven without live topology
+verification and multi-instance testing.
 
 ### Frontend
 
@@ -144,7 +149,7 @@ The editor uses `@xyflow/react` to display and manipulate a graph. Users can add
 - **Condition nodes** have a configurable label, field, operator, and value, with true and false output handles.
 - Edges connect nodes. A condition can have one outgoing connection per true/false branch; other nodes can have one outgoing connection. A node can have only one incoming connection. Cycles and converging branches are disallowed.
 
-The editor loads a saved workflow from the backend and saves changes explicitly with **Save workflow**. It sends node and edge arrays to the workflow update endpoint; React Flow's transient selection and layout measurements are stripped before saving. MongoDB persists these arrays as flexible embedded values on the workflow document, and reopening the workflow loads them back into the editor. **Run Workflow** validates an optional JSON object and saves unsaved edits before executing; results, errors, node logs, timestamps, duration, and warnings are shown in the editor. Webhook controls in the Trigger configuration can generate or rotate credentials, copy the endpoint, activate/deactivate, and revoke. Scheduling implementation is deferred until after the finalized Day 4 architecture; schedule activation is independent of webhook activation.
+The editor loads a saved workflow from the backend and saves changes explicitly with **Save workflow**. Graph and schedule edits are staged until saved; schedule changes are committed through the existing schedule APIs after the workflow graph is saved. **Run Workflow** accepts an optional JSON object and runs the saved Manual-trigger graph synchronously. The editor displays the latest synchronous result and has a paginated execution-history view with details and node logs. Trigger configuration supports Manual, Webhook, and Schedule; schedule recurrence options include one-time, interval, daily, weekly, and monthly schedules with IANA timezones. Webhook activation is separate from schedule lifecycle state.
 
 ## API Documentation
 
@@ -171,7 +176,25 @@ All paths are relative to the API base URL (`http://localhost:5000/api` by defau
 | `DELETE` | `/workflows/:id/webhook` | Revoke the webhook credential and deactivate the workflow. Returns `204`. | Yes |
 | `DELETE` | `/workflows/:id` | Delete a workflow belonging to the current user. | Yes |
 | `POST` | `/workflows/:id/execute` | Run an owned workflow synchronously with an optional JSON object as the manual trigger payload. The response includes status, result, safe error details, node logs, and warnings. | Yes |
+| `GET` | `/workflows/:id/schedules?page=1&limit=3` | List a workflow's schedules, newest first, with pagination. | Yes |
+| `POST` | `/workflows/:id/schedules` | Create a schedule for a valid Schedule-trigger workflow. | Yes |
+| `GET` | `/workflows/:id/schedules/:scheduleId` | Retrieve an owned schedule. | Yes |
+| `PATCH` | `/workflows/:id/schedules/:scheduleId` | Edit supported recurrence settings. | Yes |
+| `POST` | `/workflows/:id/schedules/:scheduleId/pause` | Pause an active schedule. | Yes |
+| `POST` | `/workflows/:id/schedules/:scheduleId/resume` | Resume a paused schedule. | Yes |
+| `POST` | `/workflows/:id/schedules/:scheduleId/cancel` | Cancel a schedule as a lifecycle transition. | Yes |
+| `GET` | `/workflows/:id/executions?page=1&limit=20` | List workflow executions, newest first, with pagination. | Yes |
+| `GET` | `/executions/:executionId` | Retrieve owned execution details. | Yes |
+| `GET` | `/executions/:executionId/logs` | Retrieve node-level logs for an owned execution. | Yes |
 | `POST` | `/webhooks/:workflowId` | Run an active workflow with a valid webhook trigger, using the JSON request body as trigger input. | Bearer credential |
+
+### Scheduling and execution history
+
+Schedule creation and editing are available from the Schedule Trigger configuration in the workflow editor. Select an IANA timezone; one-time and optional interval start values are entered as local wall-clock date/time and converted to UTC before submission. The UI rejects nonexistent local times during DST changes and uses the earlier instant for ambiguous times. Daily and weekly recurrence skips nonexistent local times; monthly recurrences skip months that do not contain the configured day (for example, day 31 is skipped in shorter months).
+
+Schedule cards show lifecycle status, recurrence, timezone, next run when applicable, and last-run time when available. Create/edit changes are staged until **Save workflow**; pause, resume, and cancel use dedicated backend lifecycle endpoints. A completed one-time schedule and a cancelled schedule are terminal. Schedule runs reuse the workflow execution engine and are persisted in the same execution history as manual and webhook runs.
+
+The execution-history view is available from the workflow editor. It lists 20 records per page, newest first, distinguishes Manual, Webhook, and Scheduled triggers, and exposes safe details and node logs. Persisted statuses are `Running`, `Success`, `Failed`, and `Uncertain`. An uncertain run means the scheduler cannot confirm its outcome; the app does not automatically retry it or offer recovery actions.
 
 ### Triggering a webhook
 
@@ -284,11 +307,20 @@ npm run lint
 npm run build
 ```
 
+Run focused frontend tests from `client`:
+
+```powershell
+node --test test/*.test.js
+```
+
 The backend suite includes MongoDB-backed integration and execution tests. It loads `server/.env`, uses `MONGODB_TEST_URI` when set (otherwise the local test URI listed above), and clears the `User`, `Workflow`, `Execution`, and email-verification collections before each test. **Use a dedicated test database; do not point `MONGODB_TEST_URI` at development or production data.**
+The backend test script runs test files serially because they share and reset the configured test database.
 
 Before production deployment, explicitly ensure the unique sparse `webhookTokenHash` index exists. Check for duplicate hashes and conflicting explicit null values before creating the index.
 
 ## Current Project Status
+
+The Day 4 roadmap and evidence-based verification notes are in [docs/day4-milestones.md](docs/day4-milestones.md). Scheduling and execution-history features are implemented. Authenticated browser sign-off for 5A-5C, genuine multi-instance scheduler verification, and production topology verification remain outstanding; do not treat automated test success as production or browser verification.
 
 ### Implemented in Day 1
 
@@ -319,16 +351,20 @@ Before production deployment, explicitly ensure the unique sparse `webhookTokenH
 - Owner-scoped workflow activation/deactivation and webhook credential generation, rotation, and revocation. Raw credentials are returned only once; workflow responses expose neither credentials nor their hashes.
 - Public `POST /api/webhooks/:workflowId` receiver with bearer credential verification, activation/configuration checks, synchronous execution, and persisted outcomes.
 
-### Not yet implemented
+### Implemented in Day 4
 
-- Scheduled execution implementation. The finalized architecture is documented in `DECISIONS.md`.
-- Execution history and detail/log retrieval endpoints and UI. The editor shows the latest synchronous manual run only while it remains open.
+- One-time, interval, daily, weekly, and monthly schedule recurrence with IANA timezones and UTC storage.
+- Database-backed scheduler with stable occurrence identity, workflow-level locks, renewable leases, recovery, overlap protection, and uncertain-outcome handling.
+- Owner-scoped schedule lifecycle APIs and frontend schedule creation, editing, listing, pause, resume, and cancellation.
+- Owner-scoped paginated execution history, detail and node-log APIs, with a workflow editor history view.
+- Expanded scheduling and execution regression tests. The uncertainty policy is manual: uncertain executions are not automatically retried.
 
 ## Known Limitations
 
-Manual and webhook execution are synchronous and share the same engine-wide deadline, configurable with `WORKFLOW_EXECUTION_TIMEOUT_MS` (default 30 seconds). The webhook receiver validates the active workflow and credential before creating an execution. There is no cancellation, retry, scheduling, or execution-history read API/UI yet. If the server process stops after an execution is saved as `Running`, or the database cannot persist its terminal state, that record may remain `Running`; automatic recovery is not implemented.
+Manual and webhook execution are synchronous and share the same engine-wide deadline, configurable with `WORKFLOW_EXECUTION_TIMEOUT_MS` (default 30 seconds). Scheduled execution uses database polling, stable occurrences, renewable leases, and workflow locks; startup recovery preserves uncertain outcomes rather than retrying them. External side effects are not guaranteed exactly once. Live multi-instance behavior requires deployment-level verification and is not proven by a standalone MongoDB test deployment. The existing UI does not provide automatic or manual retry controls for uncertain executions, real-time execution updates, or user-configurable timezone preferences.
 
 ## Future Development Roadmap
 
-1. Add owner-scoped execution-history endpoints and UI.
-2. Consider operational features such as real-time execution updates.
+1. Complete authenticated browser verification when an approved test session is available.
+2. Verify multi-instance scheduling against a supported deployment topology.
+3. Consider operational features such as real-time execution updates.

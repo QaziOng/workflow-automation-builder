@@ -13,6 +13,11 @@ import WorkflowCanvas from "../../features/workflows/components/WorkflowCanvas.j
 import WorkflowNodeIcon from "../../features/workflows/components/WorkflowNodeIcon.jsx";
 import { API_BASE_URL } from "../../services/apiClient.js";
 import * as workflowService from "../../services/workflowService.js";
+import { commitScheduleDrafts } from "../../utils/schedule-drafts.js";
+import {
+  moveNodePaletteItem,
+  normalizeNodePaletteOrder,
+} from "../../utils/node-palette-order.js";
 
 const paletteNodes = [
   {
@@ -33,6 +38,7 @@ const paletteNodes = [
 ];
 
 const nodeTypes = new Set(paletteNodes.map(({ type }) => type));
+const paletteOrderStorageKey = "workflow-node-palette-order";
 
 function WorkflowEditorPage() {
   const { id } = useParams();
@@ -42,6 +48,18 @@ function WorkflowEditorPage() {
 
 function WorkflowEditor({ workflowId }) {
   const [workflow, setWorkflow] = useState(null);
+  const [paletteOrder, setPaletteOrder] = useState(() => {
+    try {
+      const savedOrder = globalThis.localStorage.getItem(paletteOrderStorageKey);
+      return normalizeNodePaletteOrder(
+        savedOrder ? JSON.parse(savedOrder) : [],
+        paletteNodes.map(({ type }) => type),
+      );
+    } catch (error) {
+      console.error("Unable to load node palette order.", error);
+      return paletteNodes.map(({ type }) => type);
+    }
+  });
   const [nodes, setNodes, onNodesChange] = useNodesState([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState([]);
   const [selectedNodeId, setSelectedNodeId] = useState(null);
@@ -55,12 +73,41 @@ function WorkflowEditor({ workflowId }) {
   const [executionInput, setExecutionInput] = useState("{}");
   const [executionError, setExecutionError] = useState("");
   const [latestExecution, setLatestExecution] = useState(null);
+  const [showHistoryDialog, setShowHistoryDialog] = useState(false);
+  const [executionHistory, setExecutionHistory] = useState([]);
+  const [executionHistoryLoading, setExecutionHistoryLoading] = useState(false);
+  const [executionHistoryError, setExecutionHistoryError] = useState("");
+  const [executionHistoryPage, setExecutionHistoryPage] = useState(1);
+  const [executionHistoryHasNext, setExecutionHistoryHasNext] = useState(false);
+  const [selectedExecution, setSelectedExecution] = useState(null);
+  const [selectedExecutionLoading, setSelectedExecutionLoading] = useState(false);
   const [webhookCredential, setWebhookCredential] = useState("");
   const [isWebhookBusy, setIsWebhookBusy] = useState(false);
   const [webhookError, setWebhookError] = useState("");
   const [schedules, setSchedules] = useState([]);
+  const [schedulesPage, setSchedulesPage] = useState(1);
+  const [schedulesHasNext, setSchedulesHasNext] = useState(false);
   const [schedulesBusy, setSchedulesBusy] = useState(false);
+  const [schedulesLoading, setSchedulesLoading] = useState(false);
+  const [schedulesWorkflowId, setSchedulesWorkflowId] = useState(null);
   const [schedulesError, setSchedulesError] = useState("");
+  const [schedulesLoadError, setSchedulesLoadError] = useState("");
+  const [pendingScheduleChanges, setPendingScheduleChanges] = useState([]);
+  const hasUnsavedChanges = isDirty || pendingScheduleChanges.length > 0;
+  const orderedPaletteNodes = paletteOrder
+    .map((type) => paletteNodes.find((item) => item.type === type))
+    .filter(Boolean);
+
+  useEffect(() => {
+    try {
+      globalThis.localStorage.setItem(
+        paletteOrderStorageKey,
+        JSON.stringify(paletteOrder),
+      );
+    } catch (error) {
+      console.error("Unable to save node palette order.", error);
+    }
+  }, [paletteOrder]);
 
   useEffect(() => {
     let isMounted = true;
@@ -92,17 +139,81 @@ function WorkflowEditor({ workflowId }) {
   }, [setEdges, setNodes, workflowId]);
 
   useEffect(() => {
+    if (!hasUnsavedChanges) {
+      return;
+    }
+
+    const historyState = window.history.state || {};
+    window.history.pushState(
+      {
+        ...historyState,
+        idx: (historyState.idx ?? 0) + 1,
+        workflowDirtyGuard: workflowId,
+      },
+      "",
+      window.location.href,
+    );
+
+    function handlePopState() {
+      if (
+        !globalThis.confirm(
+          "Your workflow has unsaved changes. Choose OK to leave without saving, or Cancel to stay and save.",
+        )
+      ) {
+        const currentState = window.history.state || {};
+        window.history.pushState(
+          {
+            ...currentState,
+            idx: (currentState.idx ?? 0) + 1,
+            workflowDirtyGuard: workflowId,
+          },
+          "",
+          window.location.href,
+        );
+        return;
+      }
+
+      window.removeEventListener("popstate", handlePopState);
+      window.history.back();
+    }
+
+    function handleBeforeUnload(event) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+
+    window.addEventListener("popstate", handlePopState);
+    window.addEventListener("beforeunload", handleBeforeUnload);
+
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      if (window.history.state?.workflowDirtyGuard === workflowId) {
+        window.history.back();
+      }
+    };
+  }, [hasUnsavedChanges, workflowId]);
+
+  useEffect(() => {
     let isMounted = true;
     workflowService
-      .listSchedules(workflowId)
+      .listSchedules(workflowId, { page: 1, limit: 3 })
       .then((result) => {
         if (isMounted) {
-          setSchedules(Array.isArray(result) ? result : []);
+          setSchedules(Array.isArray(result?.schedules) ? result.schedules : []);
+          setSchedulesPage(result?.pagination?.page || 1);
+          setSchedulesHasNext(Boolean(result?.pagination?.hasNextPage));
+          setSchedulesWorkflowId(workflowId);
+          setSchedulesLoadError("");
         }
       })
       .catch((error) => {
         if (isMounted) {
-          setSchedulesError(error.message || "Unable to load schedules.");
+          setSchedules([]);
+          setSchedulesPage(1);
+          setSchedulesHasNext(false);
+          setSchedulesWorkflowId(workflowId);
+          setSchedulesLoadError(error.message || "Unable to load schedules.");
         }
       });
     return () => {
@@ -111,6 +222,31 @@ function WorkflowEditor({ workflowId }) {
   }, [workflowId]);
 
   const selectedNode = nodes.find((node) => node.id === selectedNodeId) || null;
+  const schedulesWithDrafts = [
+    ...schedules.map((schedule) => {
+      const change = pendingScheduleChanges.find(
+        (pending) => pending.key === schedule._id,
+      );
+      if (!change) {
+        return schedule;
+      }
+      return {
+        ...schedule,
+        ...(change.operation === "update" ? change.details : {}),
+        _draftAction: change.operation,
+        _draftKey: change.key,
+      };
+    }),
+    ...pendingScheduleChanges
+      .filter((change) => change.operation === "create")
+      .map((change) => ({
+        ...change.details,
+        _id: change.key,
+        _draftAction: change.operation,
+        _draftKey: change.key,
+        status: change.details.active ? "active" : "paused",
+      })),
+  ];
 
   const handleNodesChange = useCallback(
     (changes) => {
@@ -193,6 +329,18 @@ function WorkflowEditor({ workflowId }) {
     setSaveError("");
   }
 
+  function handlePaletteDrop(event, targetType) {
+    const draggedType = event.dataTransfer.getData("application/workflow-palette");
+    if (!draggedType) {
+      return;
+    }
+
+    event.preventDefault();
+    setPaletteOrder((currentOrder) =>
+      moveNodePaletteItem(currentOrder, draggedType, targetType),
+    );
+  }
+
   function updateSelectedNode(field, value) {
     setNodes((currentNodes) =>
       currentNodes.map((node) =>
@@ -223,18 +371,23 @@ function WorkflowEditor({ workflowId }) {
     setSaveError("");
   }
 
-  function deleteSelectedNode() {
-    if (!selectedNode) {
+  function deleteNode(nodeId) {
+    const node = nodes.find(({ id }) => id === nodeId);
+    if (
+      !node ||
+      !globalThis.confirm(
+        `Delete "${node.data?.label || node.type}" node? This change will not be saved until you save the workflow.`,
+      )
+    ) {
       return;
     }
 
-    const { id: selectedId } = selectedNode;
     setNodes((currentNodes) =>
-      currentNodes.filter((node) => node.id !== selectedId),
+      currentNodes.filter((currentNode) => currentNode.id !== nodeId),
     );
     setEdges((currentEdges) =>
       currentEdges.filter(
-        (edge) => edge.source !== selectedId && edge.target !== selectedId,
+        (edge) => edge.source !== nodeId && edge.target !== nodeId,
       ),
     );
     setSelectedNodeId(null);
@@ -242,26 +395,87 @@ function WorkflowEditor({ workflowId }) {
     setSaveError("");
   }
 
+  function deleteSelectedNode() {
+    if (selectedNode) {
+      deleteNode(selectedNode.id);
+    }
+  }
+
+  async function persistWorkflowGraph() {
+    const savedWorkflow = await workflowService.updateWorkflow(workflowId, {
+      nodes: stripNodeInternals(nodes),
+      edges: stripEdgeInternals(edges),
+    });
+    setWorkflow(savedWorkflow);
+    setNodes(Array.isArray(savedWorkflow.nodes) ? savedWorkflow.nodes : []);
+    setEdges(Array.isArray(savedWorkflow.edges) ? savedWorkflow.edges : []);
+    setIsDirty(false);
+    return savedWorkflow;
+  }
+
   async function saveWorkflow() {
-    if (isSaving) {
+    if (isSaving || (!isDirty && pendingScheduleChanges.length === 0)) {
       return null;
     }
 
     setIsSaving(true);
     setSaveError("");
-
+    let hasCommittedChanges = false;
     try {
-      const savedWorkflow = await workflowService.updateWorkflow(workflowId, {
+      const currentGraph = {
         nodes: stripNodeInternals(nodes),
         edges: stripEdgeInternals(edges),
-      });
-      setWorkflow(savedWorkflow);
-      setNodes(Array.isArray(savedWorkflow.nodes) ? savedWorkflow.nodes : []);
-      setEdges(Array.isArray(savedWorkflow.edges) ? savedWorkflow.edges : []);
-      setIsDirty(false);
+      };
+      if (
+        pendingScheduleChanges.some(
+          (change) => change.operation === "create",
+        ) &&
+        !validateExecutableGraph(currentGraph, "schedule")
+      ) {
+        setSaveError(
+          "A schedule requires exactly one valid Schedule trigger. Fix the workflow before saving.",
+        );
+        return null;
+      }
+
+      let savedWorkflow = workflow;
+      if (isDirty) {
+        savedWorkflow = await persistWorkflowGraph();
+        hasCommittedChanges = true;
+      }
+
+      await commitScheduleDrafts(
+        workflowId,
+        pendingScheduleChanges,
+        (change, savedSchedule) => {
+          hasCommittedChanges = true;
+          setPendingScheduleChanges((current) =>
+            current.filter((pending) => pending.key !== change.key),
+          );
+          if (change.operation === "create" && savedSchedule?._id) {
+            setSchedules((current) => [savedSchedule, ...current]);
+          } else if (change.operation === "update") {
+            replaceScheduleInList(savedSchedule);
+          } else if (change.operation === "delete") {
+            setSchedules((current) =>
+              current.filter((schedule) => schedule._id !== change.key),
+            );
+          }
+        },
+      );
+      if (pendingScheduleChanges.length > 0) {
+        await refreshSchedules();
+      }
       return savedWorkflow;
     } catch (error) {
-      setSaveError(error.message || "Unable to save workflow.");
+      if (hasCommittedChanges) {
+        await refreshSchedules();
+      }
+      setSaveError(
+        hasCommittedChanges
+          ? `Some changes were saved, but remaining changes could not be saved. ${error.message || "Try again."}`
+          : error.message || "Unable to save workflow changes.",
+      );
       return null;
     } finally {
       setIsSaving(false);
@@ -274,6 +488,50 @@ function WorkflowEditor({ workflowId }) {
       setWebhookError(successMessage);
     } catch {
       setWebhookError("Copy failed. Select and copy the value manually.");
+    }
+  }
+
+  async function loadExecutionHistory(page) {
+    setExecutionHistoryLoading(true);
+    setExecutionHistoryError("");
+    try {
+      const result = await workflowService.listExecutions(workflowId, {
+        page,
+        limit: 20,
+      });
+      const executions = Array.isArray(result.executions)
+        ? result.executions
+        : [];
+      setExecutionHistory((current) =>
+        page === 1 ? executions : [...current, ...executions],
+      );
+      setExecutionHistoryPage(result.pagination?.page || page);
+      setExecutionHistoryHasNext(
+        Boolean(result.pagination?.hasNextPage),
+      );
+      if (page === 1) {
+        setSelectedExecution(null);
+      }
+    } catch (error) {
+      setExecutionHistoryError(
+        error.message || "Unable to load execution history.",
+      );
+    } finally {
+      setExecutionHistoryLoading(false);
+    }
+  }
+
+  async function openExecutionDetail(executionId) {
+    setSelectedExecutionLoading(true);
+    try {
+      const execution = await workflowService.getExecution(executionId);
+      setSelectedExecution(execution);
+    } catch (error) {
+      setExecutionHistoryError(
+        error.message || "Unable to load execution details.",
+      );
+    } finally {
+      setSelectedExecutionLoading(false);
     }
   }
 
@@ -295,23 +553,16 @@ function WorkflowEditor({ workflowId }) {
       setExecutionError("Execution input must be a JSON object.");
       return;
     }
+    if (isDirty) {
+      setExecutionError("Save the workflow before running it.");
+      return;
+    }
 
     setExecutionError("");
     setIsExecuting(true);
 
     try {
-      let savedWorkflow = workflow;
-      if (isDirty) {
-        savedWorkflow = await saveWorkflow();
-        if (!savedWorkflow) {
-          setExecutionError(
-            "Workflow was not saved. Execution was not started.",
-          );
-          return;
-        }
-      }
-
-      if (!validateExecutableGraph(savedWorkflow, "manual")) {
+      if (!validateExecutableGraph(workflow, "manual")) {
         setExecutionError(
           "Save failed validation: the workflow must contain exactly one supported trigger and a valid graph.",
         );
@@ -354,23 +605,16 @@ function WorkflowEditor({ workflowId }) {
     if (isWebhookBusy || isSaving || isExecuting) {
       return;
     }
+    if (isDirty) {
+      setWebhookError("Save the workflow before changing activation.");
+      return;
+    }
 
     setIsWebhookBusy(true);
     setWebhookError("");
     try {
-      let savedWorkflow = workflow;
-      if (isDirty) {
-        savedWorkflow = await saveWorkflow();
-        if (!savedWorkflow) {
-          setWebhookError(
-            "Workflow was not saved. Activation was not changed.",
-          );
-          return;
-        }
-      }
-
       if (active) {
-        const validation = validateExecutableGraph(savedWorkflow, "webhook");
+        const validation = validateExecutableGraph(workflow, "webhook");
         if (!validation) {
           setWebhookError(
             "Activation requires exactly one Webhook trigger and a valid workflow graph.",
@@ -423,49 +667,138 @@ function WorkflowEditor({ workflowId }) {
   }
 
   async function refreshSchedules() {
-    const result = await workflowService.listSchedules(workflowId);
-    setSchedules(Array.isArray(result) ? result : []);
+    setSchedulesLoading(true);
+    setSchedulesLoadError("");
+    try {
+      const result = await workflowService.listSchedules(workflowId, {
+        page: 1,
+        limit: 3,
+      });
+      setSchedules(Array.isArray(result?.schedules) ? result.schedules : []);
+      setSchedulesPage(result?.pagination?.page || 1);
+      setSchedulesHasNext(Boolean(result?.pagination?.hasNextPage));
+      setSchedulesWorkflowId(workflowId);
+    } catch (error) {
+      setSchedulesWorkflowId(workflowId);
+      setSchedulesLoadError(error.message || "Unable to load schedules.");
+    } finally {
+      setSchedulesLoading(false);
+    }
   }
 
-  async function createSchedule() {
+  async function loadMoreSchedules() {
+    if (schedulesLoading || schedulesBusy || !schedulesHasNext) {
+      return;
+    }
+    setSchedulesLoading(true);
+    setSchedulesLoadError("");
+    try {
+      const result = await workflowService.listSchedules(workflowId, {
+        page: schedulesPage + 1,
+      });
+      const nextSchedules = Array.isArray(result?.schedules)
+        ? result.schedules
+        : [];
+      setSchedules((current) => [...current, ...nextSchedules]);
+      setSchedulesPage(result?.pagination?.page || schedulesPage + 1);
+      setSchedulesHasNext(Boolean(result?.pagination?.hasNextPage));
+      setSchedulesWorkflowId(workflowId);
+    } catch (error) {
+      setSchedulesWorkflowId(workflowId);
+      setSchedulesLoadError(error.message || "Unable to load schedules.");
+    } finally {
+      setSchedulesLoading(false);
+    }
+  }
+
+  function replaceScheduleInList(schedule) {
+    if (!schedule?._id) {
+      return;
+    }
+    setSchedules((current) =>
+      current.map((item) => (item._id === schedule._id ? schedule : item)),
+    );
+  }
+
+  function createSchedule(details) {
     if (schedulesBusy || isSaving) {
+      return false;
+    }
+    const currentGraph = {
+      nodes: stripNodeInternals(nodes),
+      edges: stripEdgeInternals(edges),
+    };
+    if (!validateExecutableGraph(currentGraph, "schedule")) {
+      setSchedulesError(
+        "A schedule requires exactly one valid Schedule trigger.",
+      );
+      return false;
+    }
+
+    setPendingScheduleChanges((current) => [
+      ...current,
+      {
+        key: createId("schedule"),
+        operation: "create",
+        details,
+      },
+    ]);
+    setSchedulesError("");
+    setSaveError("");
+    return true;
+  }
+
+  function updateSchedule(scheduleId, details) {
+    if (schedulesBusy || isSaving) {
+      return false;
+    }
+    setPendingScheduleChanges((current) => {
+      const existing = current.find((change) => change.key === scheduleId);
+      if (existing?.operation === "create") {
+        return current.map((change) =>
+          change.key === scheduleId ? { ...change, details } : change,
+        );
+      }
+      return [
+        ...current.filter((change) => change.key !== scheduleId),
+        { key: scheduleId, operation: "update", details },
+      ];
+    });
+    setSchedulesError("");
+    setSaveError("");
+    return true;
+  }
+
+  function discardScheduleChange(scheduleId) {
+    setPendingScheduleChanges((current) =>
+      current.flatMap((change) => {
+        if (change.key !== scheduleId) {
+          return [change];
+        }
+        return change.operation === "delete" && change.previousChange
+          ? [change.previousChange]
+          : [];
+      }),
+    );
+    setSaveError("");
+  }
+
+  async function setScheduleActive(scheduleId, active) {
+    if (schedulesBusy) {
       return;
     }
     setSchedulesBusy(true);
     setSchedulesError("");
     try {
-      let savedWorkflow = workflow;
-      if (isDirty) {
-        savedWorkflow = await saveWorkflow();
-      }
-      if (!savedWorkflow || !validateExecutableGraph(savedWorkflow, "schedule")) {
-        setSchedulesError(
-          "Save a workflow with exactly one Schedule trigger before creating a schedule.",
-        );
-        return;
-      }
-      await workflowService.createSchedule(workflowId, {
-        name: "Hourly schedule",
-        active: true,
-        type: "interval",
-        timezone: "UTC",
-        intervalMinutes: 60,
-      });
+      const updated = await workflowService.setScheduleActivation(
+        workflowId,
+        scheduleId,
+        active,
+      );
+      replaceScheduleInList(updated);
       await refreshSchedules();
     } catch (error) {
-      setSchedulesError(error.message || "Unable to create schedule.");
-    } finally {
-      setSchedulesBusy(false);
-    }
-  }
-
-  async function setScheduleActive(scheduleId, active) {
-    setSchedulesBusy(true);
-    setSchedulesError("");
-    try {
-      await workflowService.setScheduleActivation(workflowId, scheduleId, active);
       await refreshSchedules();
-    } catch (error) {
       setSchedulesError(error.message || "Unable to update schedule.");
     } finally {
       setSchedulesBusy(false);
@@ -473,19 +806,55 @@ function WorkflowEditor({ workflowId }) {
   }
 
   async function cancelSchedule(scheduleId) {
-    if (!globalThis.confirm("Cancel this schedule?")) {
+    if (schedulesBusy || !globalThis.confirm("Cancel this schedule?")) {
       return;
     }
     setSchedulesBusy(true);
     setSchedulesError("");
     try {
-      await workflowService.deleteSchedule(workflowId, scheduleId);
+      await workflowService.cancelSchedule(workflowId, scheduleId);
+      setSchedules((current) =>
+        current.map((schedule) =>
+          schedule._id === scheduleId
+            ? { ...schedule, active: false, status: "cancelled" }
+            : schedule,
+        ),
+      );
       await refreshSchedules();
     } catch (error) {
+      await refreshSchedules();
       setSchedulesError(error.message || "Unable to cancel schedule.");
     } finally {
       setSchedulesBusy(false);
     }
+  }
+
+  function deleteSchedule(scheduleId) {
+    if (
+      schedulesBusy ||
+      isSaving ||
+      !globalThis.confirm(
+        "Mark this schedule for deletion? It will be deleted when you save the workflow.",
+      )
+    ) {
+      return;
+    }
+    setPendingScheduleChanges((current) => {
+      const existing = current.find((change) => change.key === scheduleId);
+      if (existing?.operation === "create") {
+        return current.filter((change) => change.key !== scheduleId);
+      }
+      return [
+        ...current.filter((change) => change.key !== scheduleId),
+        {
+          key: scheduleId,
+          operation: "delete",
+          previousChange: existing?.operation === "update" ? existing : null,
+        },
+      ];
+    });
+    setSchedulesError("");
+    setSaveError("");
   }
 
   if (isLoading) {
@@ -528,6 +897,27 @@ function WorkflowEditor({ workflowId }) {
         <Link
           aria-label="Back to dashboard"
           className="inline-flex shrink-0 items-center gap-2 text-[13px] font-medium text-[#525252] no-underline hover:text-[#285dc4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+          onClick={(event) => {
+            if (
+              !hasUnsavedChanges ||
+              event.defaultPrevented ||
+              event.button !== 0 ||
+              event.metaKey ||
+              event.altKey ||
+              event.ctrlKey ||
+              event.shiftKey
+            ) {
+              return;
+            }
+
+            if (
+              !globalThis.confirm(
+                "Your workflow has unsaved changes. Choose OK to leave without saving, or Cancel to stay and save.",
+              )
+            ) {
+              event.preventDefault();
+            }
+          }}
           to="/dashboard"
         >
           <ArrowLeftGlyph />
@@ -546,22 +936,32 @@ function WorkflowEditor({ workflowId }) {
         <div className="flex shrink-0 items-center gap-3 max-[760px]:ml-auto">
           <span
             className={`text-xs ${
-              isDirty ? "text-[#a46113]" : "text-[#737373]"
+              hasUnsavedChanges ? "text-[#a46113]" : "text-[#737373]"
             } max-[760px]:hidden`}
           >
             {isSaving
               ? "Saving…"
-              : isDirty
+              : hasUnsavedChanges
                 ? "Unsaved changes"
                 : "All changes saved"}
           </span>
           <button
             className="min-h-10 rounded-lg border border-transparent bg-[#285dc4] px-4 text-[13px] font-medium text-white hover:bg-[#214eaa] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] disabled:cursor-not-allowed disabled:opacity-50"
-            disabled={!isDirty || isSaving}
+            disabled={!hasUnsavedChanges || isSaving}
             onClick={saveWorkflow}
             type="button"
           >
             {isSaving ? "Saving…" : "Save workflow"}
+          </button>
+          <button
+            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[#d4d4d8] bg-white px-4 text-[13px] font-medium text-[#404040] hover:border-[#a1a1aa] hover:bg-[#f4f4f5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] disabled:cursor-not-allowed disabled:opacity-50"
+            onClick={() => {
+              setShowHistoryDialog(true);
+              loadExecutionHistory(1);
+            }}
+            type="button"
+          >
+            Execution history
           </button>
           <button
             className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[#d4d4d8] bg-white px-4 text-[13px] font-medium text-[#404040] hover:border-[#a1a1aa] hover:bg-[#f4f4f5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] disabled:cursor-not-allowed disabled:opacity-50"
@@ -624,8 +1024,8 @@ function WorkflowEditor({ workflowId }) {
 
             {isDirty && (
               <p className="mt-4 rounded-lg border border-[#eadcae] bg-[#fff9e9] px-4 py-3 text-[13px] leading-[1.5] text-[#805f1c]">
-                Unsaved changes are present. The workflow will be saved before
-                execution; it will not run if saving fails.
+                Save your workflow before running it. Unsaved changes will not
+                be saved by this action.
               </p>
             )}
 
@@ -646,7 +1046,7 @@ function WorkflowEditor({ workflowId }) {
 
             <button
               className="mt-4 min-h-10 w-full rounded-lg border border-transparent bg-[#285dc4] px-4 text-[13px] font-medium text-white hover:bg-[#214eaa] disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={isSaving || isExecuting || isWebhookBusy}
+              disabled={isDirty || isSaving || isExecuting || isWebhookBusy}
               onClick={runWorkflow}
               type="button"
             >
@@ -756,6 +1156,126 @@ function WorkflowEditor({ workflowId }) {
         </div>
       )}
 
+          {showHistoryDialog && (
+            <div
+              className="fixed inset-0 z-50 grid place-items-center bg-black/25 p-4"
+              role="presentation"
+              onMouseDown={(event) => {
+                if (event.currentTarget === event.target)
+                  setShowHistoryDialog(false);
+              }}
+            >
+              <section
+                aria-labelledby="history-dialog-title"
+                aria-modal="true"
+                className="flex h-[88vh] max-h-[720px] w-full max-w-[900px] flex-col overflow-hidden rounded-xl border border-[#e5e5e7] bg-white shadow-[0_8px_24px_rgba(23,23,23,0.12)]"
+                role="dialog"
+              >
+                <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[#e5e5e7] p-5">
+                  <div>
+                    <h2
+                      className="m-0 text-lg font-medium text-[#171717]"
+                      id="history-dialog-title"
+                    >
+                      Execution history
+                    </h2>
+                    <p className="mt-1 text-[13px] text-[#737373]">
+                      {workflow.name}
+                    </p>
+                  </div>
+                  <button
+                    aria-label="Close execution history"
+                    className="grid size-9 place-items-center rounded-lg border border-[#d4d4d8] text-[#525252] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                    onClick={() => setShowHistoryDialog(false)}
+                    type="button"
+                  >
+                    ×
+                  </button>
+                </div>
+
+                <div className="grid min-h-0 flex-1 grid-cols-[300px_minmax(0,1fr)] overflow-hidden max-[760px]:grid-cols-1 max-[760px]:grid-rows-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+                  <aside className="min-h-0 overflow-y-auto overscroll-contain border-r border-[#e5e5e7] p-4 max-[760px]:border-r-0 max-[760px]:border-b">
+                    {executionHistoryLoading && executionHistory.length === 0 ? (
+                      <p className="m-0 text-[13px] text-[#737373]" role="status">
+                        Loading executions…
+                      </p>
+                    ) : executionHistoryError ? (
+                      <div className="grid gap-3">
+                        <p className="m-0 text-[13px] text-[#b42332]" role="alert">
+                          {executionHistoryError}
+                        </p>
+                        <button
+                          className="min-h-9 rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium"
+                          onClick={() => loadExecutionHistory(1)}
+                          type="button"
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    ) : executionHistory.length === 0 ? (
+                      <p className="m-0 text-[13px] text-[#737373]">
+                        No executions recorded for this workflow.
+                      </p>
+                    ) : (
+                      <div className="grid gap-2">
+                        {executionHistory.map((execution) => (
+                          <button
+                            className={`grid gap-2 rounded-lg border p-3 text-left ${
+                              selectedExecution?._id === execution._id
+                                ? "border-[#356fe0] bg-[#eef4ff]"
+                                : "border-[#e5e5e7] bg-white hover:bg-[#f4f4f5]"
+                            } focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]`}
+                            key={execution._id}
+                            onClick={() => openExecutionDetail(execution._id)}
+                            type="button"
+                          >
+                            <span className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-medium text-[#404040]">
+                                {executionTriggerLabel(execution.triggerType)}
+                              </span>
+                              <span className={executionStatusClasses(execution.status)}>
+                                {execution.status}
+                              </span>
+                            </span>
+                            <span className="text-xs text-[#737373]">
+                              {formatExecutionDate(execution, "startedAt")}
+                            </span>
+                          </button>
+                        ))}
+                        {executionHistoryHasNext && (
+                          <button
+                            className="min-h-9 rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium text-[#404040] disabled:opacity-50"
+                            disabled={executionHistoryLoading}
+                            onClick={() =>
+                              loadExecutionHistory(executionHistoryPage + 1)
+                            }
+                            type="button"
+                          >
+                            {executionHistoryLoading ? "Loading…" : "Load more"}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </aside>
+
+                  <div className="min-h-0 overflow-y-auto overscroll-contain p-5">
+                    {selectedExecutionLoading ? (
+                      <p className="m-0 text-[13px] text-[#737373]" role="status">
+                        Loading execution details…
+                      </p>
+                    ) : selectedExecution ? (
+                      <ExecutionDetail execution={selectedExecution} />
+                    ) : (
+                      <p className="m-0 text-[13px] text-[#737373]">
+                        Select an execution to inspect it.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </section>
+            </div>
+          )}
+
       <div className="grid min-h-0 flex-1 grid-cols-[220px_minmax(300px,1fr)_285px] overflow-hidden max-[950px]:grid-cols-[185px_minmax(260px,1fr)_250px] max-[760px]:grid-cols-1 max-[760px]:grid-rows-[minmax(0,0.8fr)_minmax(0,1.4fr)_minmax(0,1fr)]">
         <aside
           aria-label="Node library"
@@ -771,36 +1291,80 @@ function WorkflowEditor({ workflowId }) {
             Drag a node onto the canvas or select it to add.
           </p>
           <div className="grid gap-2 max-[760px]:grid-cols-3">
-            {paletteNodes.map((item) => (
-              <button
-                className="flex min-h-[68px] min-w-0 cursor-grab items-center gap-3 rounded-lg border border-[#e5e5e7] bg-white px-3 py-3 text-left text-[#404040] transition-[background-color,border-color] duration-[140ms] hover:border-[#a1a1aa] hover:bg-[#f4f4f5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] active:cursor-grabbing max-[760px]:min-h-12 max-[760px]:gap-2 max-[760px]:px-2 max-[760px]:py-2 motion-reduce:transition-none"
-                draggable
+            {orderedPaletteNodes.map((item) => (
+              <div
+                className="flex min-h-[68px] min-w-0 items-center gap-1 rounded-lg border border-[#e5e5e7] bg-white px-2 py-2 transition-[background-color,border-color] duration-[140ms] hover:border-[#a1a1aa] hover:bg-[#f4f4f5] max-[760px]:min-h-12 max-[760px]:gap-1 motion-reduce:transition-none"
                 key={item.type}
-                onClick={() => addNode(item.type)}
-                onDragStart={(event) => {
-                  event.dataTransfer.setData(
-                    "application/reactflow",
-                    item.type,
-                  );
-                  event.dataTransfer.effectAllowed = "move";
+                onDragOver={(event) => {
+                  if (
+                    Array.from(event.dataTransfer.types).includes(
+                      "application/workflow-palette",
+                    )
+                  ) {
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                  }
                 }}
-                type="button"
+                onDrop={(event) => handlePaletteDrop(event, item.type)}
               >
-                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#f4f4f5] text-[#525252]">
-                  <WorkflowNodeIcon type={item.type} />
-                </span>
-                <span className="grid min-w-0 flex-1 gap-1">
-                  <strong className="text-[13px] font-medium">
-                    {item.title}
-                  </strong>
-                  <small className="truncate text-xs text-[#737373] max-[760px]:hidden">
-                    {item.description}
-                  </small>
-                </span>
-                <span className="text-[#737373] max-[760px]:hidden">
+                <button
+                  className="flex min-h-[52px] min-w-0 flex-1 cursor-grab items-center gap-3 rounded-md px-1 text-left text-[#404040] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] active:cursor-grabbing max-[760px]:min-h-10 max-[760px]:gap-2 max-[760px]:px-0"
+                  onClick={() => addNode(item.type)}
+                  draggable
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData("application/reactflow", item.type);
+                    event.dataTransfer.effectAllowed = "move";
+                  }}
+                  type="button"
+                >
+                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#f4f4f5] text-[#525252]">
+                    <WorkflowNodeIcon type={item.type} />
+                  </span>
+                  <span className="grid min-w-0 flex-1 gap-1">
+                    <strong className="text-[13px] font-medium">
+                      {item.title}
+                    </strong>
+                    <small className="truncate text-xs text-[#737373] max-[760px]:hidden">
+                      {item.description}
+                    </small>
+                  </span>
+                </button>
+                <button
+                  aria-keyshortcuts="ArrowUp ArrowDown"
+                  aria-label={`Reorder ${item.title} node. Use Up and Down arrow keys to change its position.`}
+                  className="grid size-8 shrink-0 cursor-grab place-items-center rounded-md text-[#737373] hover:bg-[#e5e5e7] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] active:cursor-grabbing"
+                  draggable
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData("application/reactflow", item.type);
+                    event.dataTransfer.setData(
+                      "application/workflow-palette",
+                      item.type,
+                    );
+                    event.dataTransfer.effectAllowed = "move";
+                  }}
+                  onKeyDown={(event) => {
+                    const targetType =
+                      event.key === "ArrowUp"
+                        ? paletteOrder[paletteOrder.indexOf(item.type) - 1]
+                        : event.key === "ArrowDown"
+                          ? paletteOrder[paletteOrder.indexOf(item.type) + 1]
+                          : null;
+                    if (targetType) {
+                      event.preventDefault();
+                      setPaletteOrder((currentOrder) =>
+                        moveNodePaletteItem(
+                          currentOrder,
+                          item.type,
+                          targetType,
+                        ),
+                      );
+                    }
+                  }}
+                  type="button"
+                >
                   <DragGlyph />
-                </span>
-              </button>
+                </button>
+              </div>
             ))}
           </div>
           <p className="mt-5 rounded-lg bg-[#f4f4f5] p-3 text-xs leading-[1.5] text-[#525252] max-[760px]:mt-3">
@@ -818,6 +1382,7 @@ function WorkflowEditor({ workflowId }) {
               isReady={!isLoading}
               onAddNode={addNode}
               onConnect={handleConnect}
+              onDeleteNode={deleteNode}
               onEdgesChange={handleEdgesChange}
               onNodesChange={handleNodesChange}
               onSelectNode={setSelectedNodeId}
@@ -831,7 +1396,7 @@ function WorkflowEditor({ workflowId }) {
               className="absolute bottom-3 right-3 m-0 max-w-[min(320px,75%)] rounded-lg border border-[#fecaca] bg-[#fef2f2] px-3 py-2 text-xs text-[#b42332]"
               role="alert"
             >
-              Save failed. Your changes remain on the canvas.
+              {saveError}
             </p>
           )}
         </section>
@@ -851,15 +1416,157 @@ function WorkflowEditor({ workflowId }) {
           onRevokeCredential={revokeCredential}
           onCopy={copyText}
           webhookUrl={`${API_BASE_URL}/webhooks/${encodeURIComponent(workflowId)}`}
-          schedules={schedules}
-          schedulesBusy={schedulesBusy}
-          schedulesError={schedulesError}
+          schedules={
+            schedulesWorkflowId === workflowId ? schedulesWithDrafts : []
+          }
+          schedulesBusy={schedulesBusy || isSaving}
+          schedulesLoading={
+            schedulesLoading || schedulesWorkflowId !== workflowId
+          }
+          schedulesError={
+            schedulesWorkflowId === workflowId ? schedulesError : ""
+          }
+          schedulesLoadError={
+            schedulesWorkflowId === workflowId ? schedulesLoadError : ""
+          }
+          onRefreshSchedules={refreshSchedules}
           onCreateSchedule={createSchedule}
+          onUpdateSchedule={updateSchedule}
+          onDiscardScheduleChange={discardScheduleChange}
           onSetScheduleActive={setScheduleActive}
-          onDeleteSchedule={cancelSchedule}
+          onCancelSchedule={cancelSchedule}
+          onDeleteSchedule={deleteSchedule}
+          schedulesHasNext={
+            schedulesWorkflowId === workflowId && schedulesHasNext
+          }
+          onLoadMoreSchedules={loadMoreSchedules}
         />
       </div>
     </main>
+  );
+}
+
+function executionTriggerLabel(triggerType) {
+  if (triggerType === "schedule") return "Scheduled";
+  if (triggerType === "webhook") return "Webhook";
+  return "Manual";
+}
+
+function executionStatusClasses(status) {
+  if (status === "Success")
+    return "rounded-md bg-[#e9f7ef] px-2 py-1 text-xs font-medium text-[#24784e]";
+  if (status === "Uncertain")
+    return "rounded-md bg-[#fff4df] px-2 py-1 text-xs font-medium text-[#805f1c]";
+  if (status === "Running")
+    return "rounded-md bg-[#eef4ff] px-2 py-1 text-xs font-medium text-[#285dc4]";
+  return "rounded-md bg-[#fdeced] px-2 py-1 text-xs font-medium text-[#b42332]";
+}
+
+function formatExecutionDate(execution, field) {
+  const value = execution?.[field];
+  if (!value) return "Unavailable";
+  const options =
+    execution.triggerType === "schedule" &&
+    field === "scheduledFor" &&
+    execution.scheduleTimezone
+      ? { timeZone: execution.scheduleTimezone }
+      : undefined;
+  try {
+    return new Date(value).toLocaleString(undefined, options);
+  } catch {
+    return new Date(value).toLocaleString();
+  }
+}
+
+function ExecutionDetail({ execution }) {
+  return (
+    <div className="grid gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="m-0 text-sm font-medium text-[#171717]">
+            {executionTriggerLabel(execution.triggerType)} execution
+          </h3>
+          <p className="mt-1 truncate text-xs text-[#737373]">
+            {execution.snapshot?.name || "Workflow execution"}
+          </p>
+        </div>
+        <span className={executionStatusClasses(execution.status)}>
+          {execution.status || "Unknown"}
+        </span>
+      </div>
+
+      {execution.status === "Uncertain" && (
+        <p className="m-0 rounded-lg border border-[#eadcae] bg-[#fff9e9] px-3 py-2 text-xs leading-[1.5] text-[#805f1c]" role="status">
+          Outcome uncertain. This run may have completed external actions. It has not been retried or changed by the frontend.
+        </p>
+      )}
+
+      <dl className="grid grid-cols-2 gap-3 text-xs text-[#525252]">
+        <div>
+          <dt className="font-semibold">Execution ID</dt>
+          <dd className="mt-1 break-all">{execution._id}</dd>
+        </div>
+        <div>
+          <dt className="font-semibold">Trigger</dt>
+          <dd className="mt-1">{executionTriggerLabel(execution.triggerType)}</dd>
+        </div>
+        <div>
+          <dt className="font-semibold">Started</dt>
+          <dd className="mt-1">{formatExecutionDate(execution, "startedAt")}</dd>
+        </div>
+        <div>
+          <dt className="font-semibold">Completed</dt>
+          <dd className="mt-1">{formatExecutionDate(execution, "completedAt")}</dd>
+        </div>
+        <div>
+          <dt className="font-semibold">Duration</dt>
+          <dd className="mt-1">
+            {execution.durationMs == null
+              ? "Unavailable"
+              : `${execution.durationMs} ms`}
+          </dd>
+        </div>
+        {execution.triggerType === "schedule" && (
+          <>
+            <div>
+              <dt className="font-semibold">Scheduled occurrence</dt>
+              <dd className="mt-1">
+                {formatExecutionDate(execution, "scheduledFor")}
+              </dd>
+            </div>
+            <div>
+              <dt className="font-semibold">Schedule timezone</dt>
+              <dd className="mt-1">{execution.scheduleTimezone || "Unavailable"}</dd>
+            </div>
+          </>
+        )}
+      </dl>
+
+      {execution.error && (
+        <div>
+          <p className="mb-1 text-xs font-medium text-[#b42332]">Error</p>
+          <pre className="max-h-[180px] overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[#fecaca] bg-[#fef2f2] p-3 text-xs text-[#b42332]">
+            {JSON.stringify(execution.error, null, 2)}
+          </pre>
+        </div>
+      )}
+      {execution.result != null && (
+        <div>
+          <p className="mb-1 text-xs font-medium text-[#525252]">Result</p>
+          <pre className="max-h-[180px] overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[#e5e5e7] bg-[#f4f4f5] p-3 text-xs text-[#404040]">
+            {JSON.stringify(execution.result, null, 2)}
+          </pre>
+        </div>
+      )}
+      {Array.isArray(execution.nodeLogs) && execution.nodeLogs.length > 0 && (
+        <div>
+          <p className="mb-1 text-xs font-medium text-[#525252]">Node logs</p>
+          <pre className="max-h-[220px] overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[#e5e5e5] bg-[#f4f4f5] p-3 text-xs text-[#404040]">
+            {JSON.stringify(execution.nodeLogs, null, 2)}
+          </pre>
+        </div>
+      )}
+    </div>
   );
 }
 

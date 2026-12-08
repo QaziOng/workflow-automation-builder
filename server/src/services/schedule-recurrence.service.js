@@ -20,16 +20,21 @@ export function parseScheduleTime(value) {
   return { hour: Number(match[1]), minute: Number(match[2]) };
 }
 
-function zonedParts(date, timezone) {
-  const parts = new Intl.DateTimeFormat("en-US", {
+function zonedFormatter(timezone) {
+  return new Intl.DateTimeFormat("en-US", {
     timeZone: timezone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
+    second: "2-digit",
     hourCycle: "h23",
-  }).formatToParts(date);
+  });
+}
+
+function zonedParts(date, timezone, formatter = zonedFormatter(timezone)) {
+  const parts = formatter.formatToParts(date);
   const values = Object.fromEntries(
     parts
       .filter((part) => part.type !== "literal")
@@ -40,17 +45,36 @@ function zonedParts(date, timezone) {
 
 export function zonedLocalToUtc(year, month, day, hour, minute, timezone) {
   const desiredUtc = Date.UTC(year, month - 1, day, hour, minute);
+  const formatter = zonedFormatter(timezone);
+  const offsets = new Set();
+
+  for (let hourOffset = -36; hourOffset <= 36; hourOffset += 6) {
+    const instant = desiredUtc + hourOffset * 60 * 60 * 1000;
+    const parts = zonedParts(new Date(instant), timezone, formatter);
+    offsets.add(
+      Date.UTC(
+        parts.year,
+        parts.month - 1,
+        parts.day,
+        parts.hour,
+        parts.minute,
+        parts.second,
+      ) - instant,
+    );
+  }
+
   const candidates = [];
 
-  for (let hourOffset = -14; hourOffset <= 14; hourOffset += 1) {
-    const candidate = desiredUtc - hourOffset * 60 * 60 * 1000;
-    const parts = zonedParts(new Date(candidate), timezone);
+  for (const offset of offsets) {
+    const candidate = desiredUtc - offset;
+    const parts = zonedParts(new Date(candidate), timezone, formatter);
     if (
       parts.year === year &&
       parts.month === month &&
       parts.day === day &&
       parts.hour === hour &&
-      parts.minute === minute
+      parts.minute === minute &&
+      parts.second === 0
     ) {
       candidates.push(candidate);
     }
@@ -136,7 +160,12 @@ export function calculateNextRun(schedule, now = new Date()) {
   }
 
   if (schedule.type === "interval") {
-    const startAt = schedule.startAt ? new Date(schedule.startAt) : now;
+    const intervalMs = schedule.intervalMinutes * 60 * 1000;
+    if (!schedule.startAt) {
+      return new Date(now.getTime() + intervalMs);
+    }
+
+    const startAt = new Date(schedule.startAt);
     if (Number.isNaN(startAt.getTime())) {
       throw new Error("Interval start time must be valid");
     }
@@ -144,7 +173,6 @@ export function calculateNextRun(schedule, now = new Date()) {
       return startAt;
     }
     const elapsed = now.getTime() - startAt.getTime();
-    const intervalMs = schedule.intervalMinutes * 60 * 1000;
     const periods = Math.ceil(elapsed / intervalMs);
     return new Date(startAt.getTime() + periods * intervalMs);
   }

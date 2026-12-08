@@ -13,6 +13,7 @@ import {
 } from "../src/services/execution-data.service.js";
 import { executeWorkflow } from "../src/services/execution.service.js";
 import { validateWorkflowGraph } from "../src/services/graph-validation.service.js";
+import { validateSchedulerConfiguration } from "../src/config/scheduler.config.js";
 
 function node(id, type, config = {}) {
   return { id, type, data: { config } };
@@ -148,6 +149,33 @@ test("graph validation requires safe unique node IDs", () => {
         }),
       ),
     /Duplicate node ID/,
+  );
+});
+
+test("scheduler rejects unsafe lease and shutdown relationships", () => {
+  assert.throws(
+    () =>
+      validateSchedulerConfiguration({
+        leaseMs: 1000,
+        renewalMs: 1000,
+        pollMs: 100,
+        batchSize: 20,
+        executionTimeoutMs: 500,
+        shutdownGraceMs: 500,
+      }),
+    /strictly shorter/,
+  );
+  assert.throws(
+    () =>
+      validateSchedulerConfiguration({
+        leaseMs: 30000,
+        renewalMs: 5000,
+        pollMs: 100,
+        batchSize: 20,
+        executionTimeoutMs: 60000,
+        shutdownGraceMs: 5000,
+      }),
+    /SCHEDULER_SHUTDOWN_GRACE_MS/,
   );
 });
 

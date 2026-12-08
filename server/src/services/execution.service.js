@@ -269,7 +269,7 @@ function storageLimitError(nodeId = undefined) {
   };
 }
 
-function getWorkflowSnapshot(workflow) {
+export function getWorkflowSnapshot(workflow) {
   return sanitizeExecutionValue(
     {
       name:
@@ -293,6 +293,7 @@ async function failBeforeExecution({
   snapshot,
   warnings,
   persistExecutionGuard,
+  persistExecutionUpdate,
 }) {
   const completedAt = new Date();
   execution.status = "Failed";
@@ -311,13 +312,20 @@ async function failBeforeExecution({
   execution.startedAt = startedAt;
   execution.completedAt = completedAt;
   execution.durationMs = Math.max(0, completedAt.getTime() - startedAt.getTime());
-  await saveExecution(execution, persistExecutionGuard);
+  await saveExecution(execution, persistExecutionGuard, persistExecutionUpdate);
   return { execution, warnings };
 }
 
-async function saveExecution(execution, persistExecutionGuard) {
+async function saveExecution(
+  execution,
+  persistExecutionGuard,
+  persistExecutionUpdate,
+) {
   if (typeof execution.save !== "function") {
     throw new TypeError("Execution must be a persisted Execution document");
+  }
+  if (typeof persistExecutionUpdate === "function") {
+    return persistExecutionUpdate(execution);
   }
   if (
     typeof persistExecutionGuard === "function" &&
@@ -336,6 +344,8 @@ async function executeWorkflowInternal({
   triggerType,
   actionHandlers = workflowActionHandlers,
   persistExecutionGuard,
+  persistExecutionUpdate,
+  onActionStart,
 }, state) {
   const { executionControl } = state;
   assertExecutionActive(executionControl);
@@ -362,6 +372,7 @@ async function executeWorkflowInternal({
       snapshot: typeof snapshot === "string" ? undefined : snapshot,
       warnings: [],
       persistExecutionGuard,
+      persistExecutionUpdate,
     });
   }
   assertExecutionActive(executionControl);
@@ -381,6 +392,7 @@ async function executeWorkflowInternal({
       },
       warnings: graph.warnings,
       persistExecutionGuard,
+      persistExecutionUpdate,
     });
   }
   if (graph.reachableNodeIds.size > MAX_EXECUTION_REACHABLE_NODES) {
@@ -397,6 +409,7 @@ async function executeWorkflowInternal({
       snapshot,
       warnings: graph.warnings,
       persistExecutionGuard,
+      persistExecutionUpdate,
     });
   }
 
@@ -412,7 +425,11 @@ async function executeWorkflowInternal({
   execution.startedAt = startedAt;
   execution.completedAt = null;
   execution.durationMs = null;
-  await saveExecution(execution, persistExecutionGuard);
+  await saveExecution(
+    execution,
+    persistExecutionGuard,
+    persistExecutionUpdate,
+  );
   let storedBytes = getExecutionDocumentSize(execution);
 
   const executedNodeIds = new Set();
@@ -442,6 +459,8 @@ async function executeWorkflowInternal({
             "No handler is registered for this action type",
           );
         }
+        await onActionStart?.(node);
+        state.actionStarted = true;
         output = await runActionWithinDeadline(
           () =>
             handler({
@@ -602,10 +621,16 @@ async function executeWorkflowInternal({
       execution.nodeLogs.pop();
     }
   }
-  await saveExecution(execution, persistExecutionGuard);
+  await saveExecution(
+    execution,
+    persistExecutionGuard,
+    persistExecutionUpdate,
+  );
   if (execution.status === "Success" && isExecutionTimedOut(executionControl)) {
-    const stale = typeof isStale === "function" && isStale();
-    if (stale && triggerTypeIsSchedule(workflowOptions.triggerType)) {
+    const stale =
+      typeof executionControl.isStale === "function" &&
+      executionControl.isStale();
+    if (stale && executionTriggerType === "schedule") {
       execution.status = "Uncertain";
       execution.error = {
         code: "EXECUTION_LEASE_LOST",
@@ -615,7 +640,11 @@ async function executeWorkflowInternal({
       execution.status = "Failed";
       execution.error = safeFailure(executionTimeoutError());
     }
-    await saveExecution(execution, persistExecutionGuard);
+    await saveExecution(
+      execution,
+      persistExecutionGuard,
+      persistExecutionUpdate,
+    );
   }
 
   return { execution, warnings: graph.warnings };
@@ -626,6 +655,7 @@ export async function executeWorkflow(options) {
     executionTimeoutMs = MAX_EXECUTION_DURATION_MS,
     isStale = null,
     persistExecutionGuard = null,
+    persistExecutionUpdate = null,
     ...workflowOptions
   } = options;
   if (
@@ -650,12 +680,17 @@ export async function executeWorkflow(options) {
   const state = {
     context: null,
     executionControl,
+    actionStarted: false,
     warnings: [],
   };
 
   try {
     return await executeWorkflowInternal(
-      { ...workflowOptions, persistExecutionGuard },
+      {
+        ...workflowOptions,
+        persistExecutionGuard,
+        persistExecutionUpdate,
+      },
       state,
     );
   } catch (error) {
@@ -666,13 +701,22 @@ export async function executeWorkflow(options) {
 
     const completedAt = new Date();
     const stale = typeof isStale === "function" && isStale();
+    const outcomeUnknown =
+      triggerTypeIsSchedule(workflowOptions.triggerType) &&
+      (stale || state.actionStarted);
     execution.status =
-      stale && triggerTypeIsSchedule(workflowOptions.triggerType)
-        ? "Uncertain"
-        : "Failed";
+      outcomeUnknown ? "Uncertain" : "Failed";
     execution.error =
-      stale && triggerTypeIsSchedule(workflowOptions.triggerType)
-        ? { code: "EXECUTION_LEASE_LOST", message: "Scheduled execution lease expired" }
+      outcomeUnknown
+        ? stale
+          ? {
+              code: "EXECUTION_LEASE_LOST",
+              message: "Scheduled execution lease expired",
+            }
+          : {
+              code: "EXECUTION_OUTCOME_UNKNOWN",
+              message: "Execution persistence failed after an action may have run",
+            }
         : isExecutionTimedOut(executionControl)
           ? safeFailure(executionTimeoutError())
           : execution.error || safeFailure(error);
@@ -688,7 +732,11 @@ export async function executeWorkflow(options) {
       0,
       completedAt.getTime() - execution.startedAt.getTime(),
     );
-    await saveExecution(execution, persistExecutionGuard);
+    await saveExecution(
+      execution,
+      persistExecutionGuard,
+      persistExecutionUpdate,
+    );
     return { execution, warnings: state.warnings };
   } finally {
     clearTimeout(timeout);

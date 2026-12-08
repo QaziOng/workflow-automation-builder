@@ -28,8 +28,15 @@ import {
 import {
   acquireWorkflowLock,
   claimSchedule,
+  markActiveExecutionsUncertain,
+  processDueSchedules,
+  recoverExpiredSchedulerState,
   releaseWorkflowLock,
   renewWorkflowLock,
+  takeoverExpiredWorkflowLock,
+  startScheduler,
+  stopScheduler,
+  waitForActiveExecutions,
 } from "../src/services/scheduler.service.js";
 
 const clientOrigin = process.env.CLIENT_ORIGIN || "http://localhost:5173";
@@ -1131,6 +1138,7 @@ test("creates multiple independent schedules and enforces schedule ownership", a
     .post(`/api/workflows/${workflowId}/schedules`)
     .set("Origin", clientOrigin)
     .send({
+      active: true,
       type: "interval",
       timezone: "UTC",
       intervalMinutes: 15,
@@ -1138,12 +1146,44 @@ test("creates multiple independent schedules and enforces schedule ownership", a
     });
   assert.equal(interval.status, 201);
 
-  const list = await owner.get(`/api/workflows/${workflowId}/schedules`);
+  const daily = await owner
+    .post(`/api/workflows/${workflowId}/schedules`)
+    .set("Origin", clientOrigin)
+    .send({ type: "daily", timezone: "UTC", time: "09:00" });
+  const weekly = await owner
+    .post(`/api/workflows/${workflowId}/schedules`)
+    .set("Origin", clientOrigin)
+    .send({ type: "weekly", timezone: "UTC", weekdays: [1], time: "09:00" });
+  assert.equal(daily.status, 201);
+  assert.equal(weekly.status, 201);
+  await Schedule.updateOne(
+    { _id: oneTime.body.data._id },
+    { $set: { status: "cancelled", active: false } },
+  );
+
+  const list = await owner.get(
+    `/api/workflows/${workflowId}/schedules?page=1&limit=3`,
+  );
   assert.equal(list.status, 200);
-  assert.equal(list.body.data.length, 2);
+  assert.equal(list.body.data.schedules.length, 3);
+  assert.deepEqual(
+    list.body.data.schedules.map((schedule) => schedule._id),
+    [weekly.body.data._id, daily.body.data._id, interval.body.data._id],
+  );
+  assert.equal(list.body.data.pagination.hasNextPage, true);
+  const legacyList = await owner.get(`/api/workflows/${workflowId}/schedules`);
+  assert.equal(legacyList.body.data.length, 4);
+  const nextPage = await owner.get(
+    `/api/workflows/${workflowId}/schedules?page=2&limit=3`,
+  );
+  assert.deepEqual(
+    nextPage.body.data.schedules.map((schedule) => schedule._id),
+    [oneTime.body.data._id],
+  );
+  assert.equal(nextPage.body.data.pagination.hasNextPage, false);
   assert.equal(
     await Schedule.countDocuments({ workflowId, ownerId: await User.findOne({ email: "schedule-owner@example.com" }).then((user) => user._id) }),
-    2,
+    4,
   );
 
   assert.equal(
@@ -1195,13 +1235,139 @@ test("updates activates and deletes schedules independently of workflow activati
   assert.equal(updated.body.data.name, "Morning run");
   assert.equal(updated.body.data.active, true);
 
+  const cancelled = await owner
+    .post(`/api/workflows/${workflowId}/schedules/${created.body.data._id}/cancel`)
+    .set("Origin", clientOrigin);
+  assert.equal(cancelled.status, 204);
+  const cancelledRecord = await Schedule.findById(created.body.data._id);
+  assert.equal(cancelledRecord.status, "cancelled");
+  assert.equal(cancelledRecord.active, false);
   const deleted = await owner
     .delete(`/api/workflows/${workflowId}/schedules/${created.body.data._id}`)
     .set("Origin", clientOrigin);
   assert.equal(deleted.status, 204);
-  const cancelled = await Schedule.findById(created.body.data._id);
-  assert.equal(cancelled.status, "cancelled");
-  assert.equal(cancelled.active, false);
+  assert.equal(await Schedule.findById(created.body.data._id), null);
+});
+
+test("schedule lifecycle actions are idempotent and terminal schedules are immutable", async () => {
+  const owner = await authenticatedAgent("schedule-terminal-state@example.com");
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Terminal state workflow" });
+  const workflowId = workflow.body.data._id;
+  await saveScheduleWorkflowGraph(owner, workflowId);
+
+  const paused = await owner
+    .post(`/api/workflows/${workflowId}/schedules`)
+    .set("Origin", clientOrigin)
+    .send({ type: "daily", timezone: "UTC", time: "09:00" });
+  assert.equal(paused.status, 201);
+  const pausedAgain = await owner
+    .post(
+      `/api/workflows/${workflowId}/schedules/${paused.body.data._id}/pause`,
+    )
+    .set("Origin", clientOrigin);
+  assert.equal(pausedAgain.status, 200);
+  assert.equal(pausedAgain.body.data.status, "paused");
+
+  const resumed = await owner
+    .post(
+      `/api/workflows/${workflowId}/schedules/${paused.body.data._id}/resume`,
+    )
+    .set("Origin", clientOrigin);
+  assert.equal(resumed.status, 200);
+  const resumedAgain = await owner
+    .post(
+      `/api/workflows/${workflowId}/schedules/${paused.body.data._id}/resume`,
+    )
+    .set("Origin", clientOrigin);
+  assert.equal(resumedAgain.status, 200);
+  assert.equal(resumedAgain.body.data.nextRunAt, resumed.body.data.nextRunAt);
+  const pausedFromActive = await owner
+    .post(
+      `/api/workflows/${workflowId}/schedules/${paused.body.data._id}/pause`,
+    )
+    .set("Origin", clientOrigin);
+  assert.equal(pausedFromActive.status, 200);
+  assert.equal(pausedFromActive.body.data.status, "paused");
+
+  const cancelledPath = `/api/workflows/${workflowId}/schedules/${paused.body.data._id}`;
+  assert.equal(
+    (await owner.post(`${cancelledPath}/cancel`).set("Origin", clientOrigin)).status,
+    204,
+  );
+  assert.equal(
+    (await owner.post(`${cancelledPath}/cancel`).set("Origin", clientOrigin)).status,
+    204,
+  );
+  const resumeCancelled = await owner
+    .post(`${cancelledPath}/resume`)
+    .set("Origin", clientOrigin);
+  assert.equal(resumeCancelled.status, 409);
+  assert.equal(resumeCancelled.body.error.code, "SCHEDULE_IMMUTABLE");
+  const editCancelled = await owner
+    .patch(cancelledPath)
+    .set("Origin", clientOrigin)
+    .send({ name: "Must not change" });
+  assert.equal(editCancelled.status, 409);
+
+  const unresolvedOccurrence = await ScheduledOccurrence.create({
+    scheduleId: paused.body.data._id,
+    ownerId: paused.body.data.ownerId,
+    workflowId,
+    intendedAt: paused.body.data.nextRunAt,
+    uniqueKey: `${paused.body.data._id}:${Date.now()}`,
+    scheduleVersion: paused.body.data.version,
+    status: "running",
+  });
+  const blockedDelete = await owner
+    .delete(cancelledPath)
+    .set("Origin", clientOrigin);
+  assert.equal(blockedDelete.status, 409);
+  assert.equal(blockedDelete.body.error.code, "SCHEDULE_IN_USE");
+  await ScheduledOccurrence.updateOne(
+    { _id: unresolvedOccurrence._id },
+    { $set: { status: "completed" } },
+  );
+  assert.equal(
+    (await owner.delete(cancelledPath).set("Origin", clientOrigin)).status,
+    204,
+  );
+  assert.equal(await Schedule.findById(paused.body.data._id), null);
+
+  const completed = await owner
+    .post(`/api/workflows/${workflowId}/schedules`)
+    .set("Origin", clientOrigin)
+    .send({
+      type: "oneTime",
+      timezone: "UTC",
+      oneTimeAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    });
+  assert.equal(completed.status, 201);
+  const completedRecord = await Schedule.findById(completed.body.data._id);
+  completedRecord.status = "completed";
+  await completedRecord.save();
+
+  const completedPath = `/api/workflows/${workflowId}/schedules/${completed.body.data._id}`;
+  const resumeCompleted = await owner
+    .post(`${completedPath}/resume`)
+    .set("Origin", clientOrigin);
+  assert.equal(resumeCompleted.status, 409);
+  const editCompleted = await owner
+    .patch(completedPath)
+    .set("Origin", clientOrigin)
+    .send({ name: "Must not change" });
+  assert.equal(editCompleted.status, 409);
+  const cancelCompleted = await owner
+    .post(`${completedPath}/cancel`)
+    .set("Origin", clientOrigin);
+  assert.equal(cancelCompleted.status, 409);
+  const deleteCompleted = await owner
+    .delete(completedPath)
+    .set("Origin", clientOrigin);
+  assert.equal(deleteCompleted.status, 204);
+  assert.equal(await Schedule.findById(completed.body.data._id), null);
 });
 
 test("concurrent schedule and workflow claims have one winner", async () => {
@@ -1250,6 +1416,1154 @@ test("concurrent schedule and workflow claims have one winner", async () => {
   assert.equal(staleRenewal, null);
 });
 
+test("workflow lock recovery cannot take over a lock renewed after its scan", async () => {
+  const workerNow = new Date();
+  const recoveryNow = new Date(workerNow.getTime() + 2_000);
+  const workflowId = new mongoose.Types.ObjectId();
+  const ownerId = new mongoose.Types.ObjectId();
+  const lock = await WorkflowExecutionLock.create({
+    workflowId,
+    ownerId,
+    ownerToken: "renewed-worker-token",
+    generation: 1,
+    expiresAt: new Date(workerNow.getTime() + 1_000),
+  });
+  const observedLock = await WorkflowExecutionLock.findOne({
+    workflowId,
+    expiresAt: { $lte: recoveryNow },
+  }).lean();
+  assert.ok(observedLock);
+
+  const execution = await Execution.create({
+    workflowId,
+    ownerId,
+    triggerType: "schedule",
+    status: "Running",
+    lockOwnerToken: lock.ownerToken,
+    lockGeneration: lock.generation,
+    snapshot: { name: "Protected execution", nodes: [], edges: [] },
+  });
+  const renewedLock = await renewWorkflowLock(
+    observedLock,
+    lock.ownerToken,
+    workerNow,
+  );
+  assert.ok(renewedLock);
+  assert.ok(renewedLock.expiresAt > recoveryNow);
+
+  const takeover = await takeoverExpiredWorkflowLock(
+    observedLock,
+    "recovery-token",
+    recoveryNow,
+  );
+
+  assert.equal(takeover, null);
+  const protectedLock = await WorkflowExecutionLock.findOne({ workflowId });
+  assert.equal(protectedLock.ownerToken, lock.ownerToken);
+  assert.equal(protectedLock.generation, lock.generation);
+  assert.equal((await Execution.findById(execution._id)).status, "Running");
+});
+
+test("orphaned occurrences recover when no workflow lock exists", async () => {
+  const owner = await authenticatedAgent("scheduler-orphan-recovery@example.com");
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Orphan recovery workflow" });
+  const workflowId = workflow.body.data._id;
+  await saveScheduleWorkflowGraph(owner, workflowId);
+  const user = await User.findOne({
+    email: "scheduler-orphan-recovery@example.com",
+  });
+  const intendedAt = new Date(Date.now() - 60_000);
+  const schedule = await Schedule.create({
+    workflowId,
+    ownerId: user._id,
+    status: "active",
+    active: true,
+    type: "interval",
+    timezone: "UTC",
+    intervalMinutes: 15,
+    startAt: intendedAt,
+    nextRunAt: intendedAt,
+    claimedBy: "orphan-worker",
+    claimToken: "orphan-claim-token",
+    leaseExpiresAt: new Date(Date.now() - 30_000),
+  });
+  const occurrence = await ScheduledOccurrence.create({
+    scheduleId: schedule._id,
+    ownerId: user._id,
+    workflowId,
+    intendedAt,
+    uniqueKey: `${schedule._id}:${intendedAt.toISOString()}`,
+    scheduleVersion: schedule.version,
+    status: "claimed",
+    claimToken: "orphan-claim-token",
+    leaseExpiresAt: new Date(Date.now() - 30_000),
+  });
+  await Schedule.updateOne(
+    { _id: schedule._id },
+    { $set: { runningOccurrenceId: occurrence._id } },
+  );
+
+  await recoverExpiredSchedulerState();
+
+  assert.equal(
+    (await ScheduledOccurrence.findById(occurrence._id)).status,
+    "failed",
+  );
+  const recoveredSchedule = await Schedule.findById(schedule._id);
+  assert.equal(recoveredSchedule.runningOccurrenceId, null);
+  assert.equal(recoveredSchedule.claimToken, null);
+  const recoveryLock = await WorkflowExecutionLock.findOne({ workflowId });
+  assert.equal(recoveryLock.ownerToken, null);
+});
+
+test("shutdown fences a still-leased scheduled execution", async () => {
+  const owner = await authenticatedAgent("scheduler-shutdown-fence@example.com");
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Shutdown fencing workflow" });
+  const workflowId = workflow.body.data._id;
+  const user = await User.findOne({
+    email: "scheduler-shutdown-fence@example.com",
+  });
+  const updatedWorkflow = await owner
+    .patch(`/api/workflows/${workflowId}`)
+    .set("Origin", clientOrigin)
+    .send({
+      nodes: [
+        {
+          id: "trigger",
+          type: "trigger",
+          data: { config: { triggerType: "schedule" } },
+        },
+        {
+          id: "delay",
+          type: "action",
+          data: {
+            config: { actionType: "delay", duration: 2, unit: "seconds" },
+          },
+        },
+      ],
+      edges: [{ id: "trigger-delay", source: "trigger", target: "delay" }],
+    });
+  assert.equal(updatedWorkflow.status, 200);
+  const intendedAt = new Date(Date.now() - 60_000);
+  const schedule = await Schedule.create({
+    workflowId,
+    ownerId: user._id,
+    status: "active",
+    active: true,
+    type: "interval",
+    timezone: "UTC",
+    intervalMinutes: 15,
+    startAt: intendedAt,
+    nextRunAt: intendedAt,
+  });
+
+  const processing = processDueSchedules();
+  try {
+    let activeCount = 0;
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      activeCount = await waitForActiveExecutions(0);
+      if (activeCount > 0) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(activeCount, 1);
+    let activeExecution;
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      activeExecution = await Execution.findOne({ scheduleId: schedule._id });
+      if (activeExecution?.actionsStarted) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(activeExecution.actionsStarted, true);
+
+    await markActiveExecutionsUncertain();
+
+    const execution = await Execution.findOne({ scheduleId: schedule._id });
+    const occurrence = await ScheduledOccurrence.findOne({
+      scheduleId: schedule._id,
+    });
+    assert.equal(execution.status, "Uncertain");
+    assert.equal(occurrence.status, "uncertain");
+    const recoveryLock = await WorkflowExecutionLock.findOne({ workflowId });
+    assert.notEqual(recoveryLock.ownerToken, null);
+    assert.ok(recoveryLock.expiresAt > new Date());
+  } finally {
+    await processing;
+    const recoveryLock = await WorkflowExecutionLock.findOne({ workflowId });
+    if (recoveryLock?.ownerToken) {
+      await releaseWorkflowLock(recoveryLock, recoveryLock.ownerToken);
+    }
+  }
+});
+
+test("scheduled occurrences stop when the workflow trigger changes", async () => {
+  const owner = await authenticatedAgent("scheduler-trigger-change@example.com");
+  const user = await User.findOne({
+    email: "scheduler-trigger-change@example.com",
+  });
+
+  for (const triggerType of ["manual", "webhook"]) {
+    const workflow = await owner
+      .post("/api/workflows")
+      .set("Origin", clientOrigin)
+      .send({ name: `Changed trigger ${triggerType}` });
+    const workflowId = workflow.body.data._id;
+    await saveScheduleWorkflowGraph(owner, workflowId);
+    const intendedAt = new Date(Date.now() - 60_000);
+    const schedule = await Schedule.create({
+      workflowId,
+      ownerId: user._id,
+      status: "active",
+      active: true,
+      type: "interval",
+      timezone: "UTC",
+      intervalMinutes: 15,
+      startAt: intendedAt,
+      nextRunAt: intendedAt,
+    });
+
+    const update = await owner
+      .patch(`/api/workflows/${workflowId}`)
+      .set("Origin", clientOrigin)
+      .send({
+        nodes: [
+          {
+            id: "trigger",
+            type: "trigger",
+            data: { label: triggerType, config: { triggerType } },
+          },
+        ],
+        edges: [],
+      });
+    assert.equal(update.status, 200);
+
+    await processDueSchedules();
+
+    const occurrence = await ScheduledOccurrence.findOne({
+      scheduleId: schedule._id,
+    });
+    const pausedSchedule = await Schedule.findById(schedule._id);
+    assert.equal(occurrence.status, "failed");
+    assert.equal(occurrence.executionId, null);
+    assert.equal(pausedSchedule.status, "paused");
+    assert.equal(pausedSchedule.active, false);
+    assert.equal(pausedSchedule.runningOccurrenceId, null);
+    assert.equal(pausedSchedule.claimToken, null);
+    await processDueSchedules();
+    assert.equal(
+      await ScheduledOccurrence.countDocuments({ scheduleId: schedule._id }),
+      1,
+    );
+    assert.equal(
+      await Execution.countDocuments({ scheduleId: schedule._id }),
+      0,
+    );
+    assert.equal(
+      (await WorkflowExecutionLock.findOne({ workflowId })).ownerToken,
+      null,
+    );
+  }
+});
+
+test("startup recovery completes partial invalid-trigger cleanup", async () => {
+  const owner = await authenticatedAgent("scheduler-trigger-cleanup@example.com");
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Trigger cleanup recovery" });
+  const workflowId = workflow.body.data._id;
+  await saveScheduleWorkflowGraph(owner, workflowId);
+  const user = await User.findOne({
+    email: "scheduler-trigger-cleanup@example.com",
+  });
+  const intendedAt = new Date(Date.now() - 60_000);
+  const schedule = await Schedule.create({
+    workflowId,
+    ownerId: user._id,
+    status: "active",
+    active: true,
+    type: "interval",
+    timezone: "UTC",
+    intervalMinutes: 15,
+    startAt: intendedAt,
+    nextRunAt: intendedAt,
+  });
+  await owner
+    .patch(`/api/workflows/${workflowId}`)
+    .set("Origin", clientOrigin)
+    .send({
+      nodes: [
+        {
+          id: "trigger",
+          type: "trigger",
+          data: { config: { triggerType: "manual" } },
+        },
+      ],
+      edges: [],
+    });
+
+  const originalUpdateOne = Schedule.updateOne;
+  let failPause = true;
+  Schedule.updateOne = function (filter, update, ...args) {
+    if (failPause && update?.$inc?.version && update?.$set?.pauseReason) {
+      failPause = false;
+      return Promise.reject(new Error("pause write failed"));
+    }
+    return originalUpdateOne.call(this, filter, update, ...args);
+  };
+  try {
+    await assert.rejects(processDueSchedules(), /pause write failed/);
+  } finally {
+    Schedule.updateOne = originalUpdateOne;
+  }
+
+  const occurrence = await ScheduledOccurrence.findOne({
+    scheduleId: schedule._id,
+  });
+  assert.equal(occurrence.status, "failed");
+  assert.ok(occurrence._id);
+  const partialSchedule = await Schedule.findById(schedule._id);
+  assert.equal(partialSchedule.runningOccurrenceId.toString(), occurrence._id.toString());
+
+  await recoverExpiredSchedulerState();
+
+  const recoveredSchedule = await Schedule.findById(schedule._id);
+  assert.equal(recoveredSchedule.status, "paused");
+  assert.equal(recoveredSchedule.runningOccurrenceId, null);
+  assert.equal(recoveredSchedule.claimToken, null);
+  assert.equal(await Execution.countDocuments({ scheduleId: schedule._id }), 0);
+});
+
+test("startup recovery terminalizes invalid triggers after occurrence-write failure", async () => {
+  const owner = await authenticatedAgent("scheduler-trigger-terminalize@example.com");
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Trigger terminalization recovery" });
+  const workflowId = workflow.body.data._id;
+  await saveScheduleWorkflowGraph(owner, workflowId);
+  const user = await User.findOne({
+    email: "scheduler-trigger-terminalize@example.com",
+  });
+  const intendedAt = new Date(Date.now() - 60_000);
+  const schedule = await Schedule.create({
+    workflowId,
+    ownerId: user._id,
+    status: "active",
+    active: true,
+    type: "interval",
+    timezone: "UTC",
+    intervalMinutes: 15,
+    startAt: intendedAt,
+    nextRunAt: intendedAt,
+  });
+  await owner
+    .patch(`/api/workflows/${workflowId}`)
+    .set("Origin", clientOrigin)
+    .send({
+      nodes: [
+        {
+          id: "trigger",
+          type: "trigger",
+          data: { config: { triggerType: "webhook" } },
+        },
+      ],
+      edges: [],
+    });
+
+  const originalUpdateOne = ScheduledOccurrence.updateOne;
+  let failTerminalization = true;
+  ScheduledOccurrence.updateOne = function (filter, update, ...args) {
+    if (failTerminalization && update?.$set?.status === "failed") {
+      failTerminalization = false;
+      return Promise.reject(new Error("occurrence failure write failed"));
+    }
+    return originalUpdateOne.call(this, filter, update, ...args);
+  };
+  try {
+    await assert.rejects(
+      processDueSchedules(),
+      /occurrence failure write failed/,
+    );
+  } finally {
+    ScheduledOccurrence.updateOne = originalUpdateOne;
+  }
+
+  await recoverExpiredSchedulerState();
+
+  const occurrence = await ScheduledOccurrence.findOne({
+    scheduleId: schedule._id,
+  });
+  const recoveredSchedule = await Schedule.findById(schedule._id);
+  assert.equal(occurrence.status, "failed");
+  assert.equal(recoveredSchedule.status, "paused");
+  assert.equal(recoveredSchedule.runningOccurrenceId, null);
+  assert.equal(recoveredSchedule.claimToken, null);
+  assert.equal(await Execution.countDocuments({ scheduleId: schedule._id }), 0);
+  assert.equal(
+    (await WorkflowExecutionLock.findOne({ workflowId })).ownerToken,
+    null,
+  );
+});
+
+test("initial scheduled snapshot is redacted before a crash-window failure", async () => {
+  const owner = await authenticatedAgent("scheduler-snapshot-redaction@example.com");
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Sanitized snapshot" });
+  const workflowId = workflow.body.data._id;
+  const user = await User.findOne({
+    email: "scheduler-snapshot-redaction@example.com",
+  });
+  const graph = await owner
+    .patch(`/api/workflows/${workflowId}`)
+    .set("Origin", clientOrigin)
+    .send({
+      nodes: [
+        {
+          id: "trigger",
+          type: "trigger",
+          data: { config: { triggerType: "schedule" } },
+        },
+        {
+          id: "request",
+          type: "action",
+          data: {
+            config: {
+              actionType: "apiRequest",
+              headers: {
+                Authorization: "Bearer header-secret",
+                "X-Trace": "trace-secret",
+              },
+              apiKey: "api-key-secret",
+            },
+          },
+        },
+      ],
+      edges: [{ id: "trigger-request", source: "trigger", target: "request" }],
+    });
+  assert.equal(graph.status, 200);
+  const intendedAt = new Date(Date.now() - 60_000);
+  const schedule = await Schedule.create({
+    workflowId,
+    ownerId: user._id,
+    status: "active",
+    active: true,
+    type: "interval",
+    timezone: "UTC",
+    intervalMinutes: 15,
+    startAt: intendedAt,
+    nextRunAt: intendedAt,
+  });
+
+  const originalUpdateOne = ScheduledOccurrence.updateOne;
+  ScheduledOccurrence.updateOne = function (filter, update, ...args) {
+    if (update?.$set?.executionId) {
+      return Promise.reject(new Error("occurrence link write failed"));
+    }
+    return originalUpdateOne.call(this, filter, update, ...args);
+  };
+  try {
+    await assert.rejects(
+      processDueSchedules(),
+      /occurrence link write failed/,
+    );
+  } finally {
+    ScheduledOccurrence.updateOne = originalUpdateOne;
+  }
+
+  const execution = await Execution.findOne({ scheduleId: schedule._id });
+  assert.equal(execution.status, "Running");
+  const requestSnapshot = execution.snapshot.nodes.find(
+    ({ id }) => id === "request",
+  );
+  assert.equal(requestSnapshot.data.config.apiKey, "[REDACTED]");
+  assert.equal(
+    requestSnapshot.data.config.headers.Authorization,
+    "[REDACTED]",
+  );
+  assert.equal(
+    requestSnapshot.data.config.headers["X-Trace"],
+    "[REDACTED]",
+  );
+  assert.ok(!JSON.stringify(execution.snapshot).includes("header-secret"));
+  assert.ok(!JSON.stringify(execution.snapshot).includes("api-key-secret"));
+
+  const lock = await WorkflowExecutionLock.findOne({ workflowId });
+  await releaseWorkflowLock(lock, lock.ownerToken);
+});
+
+test("due schedule executes once through the shared engine with full metadata", async () => {
+  const owner = await authenticatedAgent("scheduler-integration@example.com");
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Scheduled engine integration" });
+  const workflowId = workflow.body.data._id;
+  const user = await User.findOne({
+    email: "scheduler-integration@example.com",
+  });
+  const graph = await owner
+    .patch(`/api/workflows/${workflowId}`)
+    .set("Origin", clientOrigin)
+    .send({
+      nodes: [
+        {
+          id: "trigger",
+          type: "trigger",
+          data: { config: { triggerType: "schedule" } },
+        },
+        {
+          id: "delay",
+          type: "action",
+          data: {
+            config: {
+              actionType: "delay",
+              duration: 0,
+              unit: "milliseconds",
+            },
+          },
+        },
+      ],
+      edges: [{ id: "trigger-delay", source: "trigger", target: "delay" }],
+    });
+  assert.equal(graph.status, 200);
+  const intendedAt = new Date(Date.now() - 60_000);
+  const schedule = await Schedule.create({
+    workflowId,
+    ownerId: user._id,
+    status: "active",
+    active: true,
+    type: "oneTime",
+    timezone: "UTC",
+    oneTimeAt: intendedAt,
+    nextRunAt: intendedAt,
+  });
+
+  await processDueSchedules();
+
+  const occurrence = await ScheduledOccurrence.findOne({
+    scheduleId: schedule._id,
+  });
+  const execution = await Execution.findById(occurrence.executionId);
+  assert.equal(occurrence.status, "completed");
+  assert.equal(execution.status, "Success");
+  assert.equal(execution.triggerType, "schedule");
+  assert.equal(execution.scheduleId.toString(), schedule._id.toString());
+  assert.equal(execution.occurrenceId.toString(), occurrence._id.toString());
+  assert.equal(execution.scheduledFor.toISOString(), intendedAt.toISOString());
+  assert.deepEqual(
+    execution.nodeLogs.map(({ nodeId, status }) => [nodeId, status]),
+    [
+      ["trigger", "success"],
+      ["delay", "success"],
+    ],
+  );
+  assert.equal((await Schedule.findById(schedule._id)).status, "completed");
+  assert.equal(
+    (await WorkflowExecutionLock.findOne({ workflowId })).ownerToken,
+    null,
+  );
+
+  await processDueSchedules();
+  assert.equal(await Execution.countDocuments({ scheduleId: schedule._id }), 1);
+  assert.equal(
+    await ScheduledOccurrence.countDocuments({ scheduleId: schedule._id }),
+    1,
+  );
+});
+
+test("persistence failure after an action is recorded as uncertain and not retried", async () => {
+  const owner = await authenticatedAgent("scheduler-uncertain-persistence@example.com");
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Uncertain persistence" });
+  const workflowId = workflow.body.data._id;
+  const user = await User.findOne({
+    email: "scheduler-uncertain-persistence@example.com",
+  });
+  const graph = await owner
+    .patch(`/api/workflows/${workflowId}`)
+    .set("Origin", clientOrigin)
+    .send({
+      nodes: [
+        {
+          id: "trigger",
+          type: "trigger",
+          data: { config: { triggerType: "schedule" } },
+        },
+        {
+          id: "delay",
+          type: "action",
+          data: {
+            config: {
+              actionType: "delay",
+              duration: 0,
+              unit: "milliseconds",
+            },
+          },
+        },
+      ],
+      edges: [{ id: "trigger-delay", source: "trigger", target: "delay" }],
+    });
+  assert.equal(graph.status, 200);
+  const intendedAt = new Date(Date.now() - 60_000);
+  const schedule = await Schedule.create({
+    workflowId,
+    ownerId: user._id,
+    status: "active",
+    active: true,
+    type: "oneTime",
+    timezone: "UTC",
+    oneTimeAt: intendedAt,
+    nextRunAt: intendedAt,
+  });
+
+  const originalUpdateOne = Execution.updateOne;
+  let failSuccessWrite = true;
+  Execution.updateOne = function (filter, update, ...args) {
+    if (failSuccessWrite && update?.$set?.status === "Success") {
+      failSuccessWrite = false;
+      return Promise.reject(new Error("execution persistence failed"));
+    }
+    return originalUpdateOne.call(this, filter, update, ...args);
+  };
+  try {
+    await processDueSchedules();
+  } finally {
+    Execution.updateOne = originalUpdateOne;
+  }
+
+  const occurrence = await ScheduledOccurrence.findOne({
+    scheduleId: schedule._id,
+  });
+  const execution = await Execution.findById(occurrence.executionId);
+  assert.equal(execution.actionsStarted, true);
+  assert.equal(execution.status, "Uncertain");
+  assert.equal(execution.error.code, "EXECUTION_OUTCOME_UNKNOWN");
+  assert.equal(occurrence.status, "uncertain");
+  assert.equal(await waitForActiveExecutions(0), 0);
+
+  await processDueSchedules();
+  assert.equal(await Execution.countDocuments({ scheduleId: schedule._id }), 1);
+  assert.equal(
+    (await ScheduledOccurrence.findById(occurrence._id)).status,
+    "uncertain",
+  );
+  assert.equal((await Schedule.findById(schedule._id)).status, "completed");
+});
+
+test("recovery reconciles occurrence terminalization persistence failures", async () => {
+  const owner = await authenticatedAgent("scheduler-terminalization@example.com");
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Terminalization recovery" });
+  const workflowId = workflow.body.data._id;
+  const user = await User.findOne({
+    email: "scheduler-terminalization@example.com",
+  });
+  const graph = await owner
+    .patch(`/api/workflows/${workflowId}`)
+    .set("Origin", clientOrigin)
+    .send({
+      nodes: [
+        {
+          id: "trigger",
+          type: "trigger",
+          data: { config: { triggerType: "schedule" } },
+        },
+        {
+          id: "delay",
+          type: "action",
+          data: {
+            config: {
+              actionType: "delay",
+              duration: 0,
+              unit: "milliseconds",
+            },
+          },
+        },
+      ],
+      edges: [{ id: "trigger-delay", source: "trigger", target: "delay" }],
+    });
+  assert.equal(graph.status, 200);
+  const intendedAt = new Date(Date.now() - 60_000);
+  const schedule = await Schedule.create({
+    workflowId,
+    ownerId: user._id,
+    status: "active",
+    active: true,
+    type: "oneTime",
+    timezone: "UTC",
+    oneTimeAt: intendedAt,
+    nextRunAt: intendedAt,
+  });
+
+  const originalUpdateOne = ScheduledOccurrence.updateOne;
+  let failTerminalization = true;
+  ScheduledOccurrence.updateOne = function (filter, update, ...args) {
+    if (failTerminalization && update?.$set?.status === "completed") {
+      failTerminalization = false;
+      return Promise.reject(new Error("occurrence terminalization failed"));
+    }
+    return originalUpdateOne.call(this, filter, update, ...args);
+  };
+  try {
+    await assert.rejects(
+      processDueSchedules(),
+      /occurrence terminalization failed/,
+    );
+  } finally {
+    ScheduledOccurrence.updateOne = originalUpdateOne;
+  }
+
+  const occurrence = await ScheduledOccurrence.findOne({
+    scheduleId: schedule._id,
+  });
+  assert.equal(
+    (await Execution.findById(occurrence.executionId)).status,
+    "Success",
+  );
+  assert.equal(occurrence.status, "running");
+  const lock = await WorkflowExecutionLock.findOne({ workflowId });
+  await WorkflowExecutionLock.updateOne(
+    { _id: lock._id, ownerToken: lock.ownerToken, generation: lock.generation },
+    { $set: { expiresAt: new Date(Date.now() - 60_000) } },
+  );
+
+  await recoverExpiredSchedulerState();
+
+  assert.equal(
+    (await ScheduledOccurrence.findById(occurrence._id)).status,
+    "completed",
+  );
+  assert.equal((await Schedule.findById(schedule._id)).runningOccurrenceId, null);
+  assert.equal(
+    (await WorkflowExecutionLock.findOne({ workflowId })).ownerToken,
+    null,
+  );
+  await processDueSchedules();
+  assert.equal(await Execution.countDocuments({ scheduleId: schedule._id }), 1);
+});
+
+test("workflow lock exposes recovery index", async () => {
+  const indexes = await WorkflowExecutionLock.collection.indexes();
+  assert.ok(
+    indexes.some(
+      (index) =>
+        index.name === "workflow_lock_recovery" &&
+        index.key.ownerToken === 1 &&
+        index.key.expiresAt === 1,
+    ),
+  );
+});
+
+test("healthy running execution survives startup recovery", async () => {
+  const owner = await authenticatedAgent("scheduler-healthy-recovery@example.com");
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Healthy recovery workflow" });
+  const workflowId = workflow.body.data._id;
+  await saveScheduleWorkflowGraph(owner, workflowId);
+  const user = await User.findOne({
+    email: "scheduler-healthy-recovery@example.com",
+  });
+  const schedule = await Schedule.create({
+    workflowId,
+    ownerId: user._id,
+    status: "active",
+    active: true,
+    type: "interval",
+    timezone: "UTC",
+    intervalMinutes: 15,
+    nextRunAt: new Date(Date.now() - 60_000),
+    claimedBy: "live-worker",
+    claimToken: "healthy-token",
+    leaseExpiresAt: new Date(Date.now() + 60_000),
+  });
+  schedule.runningOccurrenceId =
+    new mongoose.Types.ObjectId();
+  await schedule.save();
+  const occurrence = await ScheduledOccurrence.create({
+    scheduleId: schedule._id,
+    ownerId: user._id,
+    workflowId,
+    intendedAt: schedule.nextRunAt,
+    uniqueKey: `${schedule._id}:${schedule.nextRunAt.toISOString()}`,
+    scheduleVersion: 1,
+    status: "running",
+    claimToken: "healthy-token",
+    leaseExpiresAt: new Date(Date.now() - 60_000),
+  });
+  await Schedule.updateOne(
+    { _id: schedule._id },
+    { $set: { runningOccurrenceId: occurrence._id } },
+  );
+  const execution = await Execution.create({
+    workflowId,
+    ownerId: user._id,
+    triggerType: "schedule",
+    status: "Running",
+    scheduleId: schedule._id,
+    occurrenceId: occurrence._id,
+    scheduledFor: schedule.nextRunAt,
+    scheduleTimezone: "UTC",
+    scheduleVersion: 1,
+    lockOwnerToken: "healthy-token",
+    lockGeneration: 1,
+    snapshot: { name: "Healthy recovery workflow", nodes: [], edges: [] },
+  });
+  await ScheduledOccurrence.updateOne(
+    { _id: occurrence._id },
+    { $set: { executionId: execution._id } },
+  );
+  await WorkflowExecutionLock.create({
+    workflowId,
+    ownerId: user._id,
+    ownerToken: "healthy-token",
+    generation: 1,
+    expiresAt: new Date(Date.now() + 60_000),
+  });
+
+  await recoverExpiredSchedulerState();
+  assert.equal((await Execution.findById(execution._id)).status, "Running");
+});
+
+test("shutdown state rejects new schedule claims", async () => {
+  stopScheduler();
+  assert.equal(await claimSchedule(new Date()), null);
+  startScheduler();
+});
+
+test("schedule edit fences an active execution and occurrence", async () => {
+  const owner = await authenticatedAgent("scheduler-edit@example.com");
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Schedule edit workflow" });
+  const workflowId = workflow.body.data._id;
+  await saveScheduleWorkflowGraph(owner, workflowId);
+  const user = await User.findOne({ email: "scheduler-edit@example.com" });
+  const schedule = await Schedule.create({
+    workflowId,
+    ownerId: user._id,
+    status: "active",
+    active: true,
+    type: "daily",
+    timezone: "UTC",
+    time: "09:00",
+    nextRunAt: new Date(Date.now() - 60_000),
+    claimedBy: "edit-worker",
+    claimToken: "edit-token",
+  });
+  const occurrence = await ScheduledOccurrence.create({
+    scheduleId: schedule._id,
+    ownerId: user._id,
+    workflowId,
+    intendedAt: schedule.nextRunAt,
+    uniqueKey: `${schedule._id}:${schedule.nextRunAt.toISOString()}`,
+    scheduleVersion: 1,
+    status: "running",
+    claimToken: "edit-token",
+  });
+  await Schedule.updateOne(
+    { _id: schedule._id },
+    { $set: { runningOccurrenceId: occurrence._id } },
+  );
+  const execution = await Execution.create({
+    workflowId,
+    ownerId: user._id,
+    triggerType: "schedule",
+    status: "Running",
+    scheduleId: schedule._id,
+    occurrenceId: occurrence._id,
+    scheduledFor: schedule.nextRunAt,
+    scheduleTimezone: "UTC",
+    scheduleVersion: 1,
+    actionsStarted: true,
+    claimedBy: "edit-worker",
+    coordinationEpoch: 0,
+    dispatchReservationId: "existing-dispatch",
+    lockOwnerToken: "edit-token",
+    lockGeneration: 1,
+    snapshot: { name: "Schedule edit workflow", nodes: [], edges: [] },
+  });
+  await ScheduledOccurrence.updateOne(
+    { _id: occurrence._id },
+    { $set: { executionId: execution._id } },
+  );
+  await WorkflowExecutionLock.create({
+    workflowId,
+    ownerId: user._id,
+    ownerToken: "edit-token",
+    generation: 1,
+    expiresAt: new Date(Date.now() + 60_000),
+  });
+
+  const updated = await owner
+    .patch(`/api/workflows/${workflowId}/schedules/${schedule._id}`)
+    .set("Origin", clientOrigin)
+    .send({ time: "10:00" });
+  assert.equal(updated.status, 200);
+  assert.equal((await Execution.findById(execution._id)).status, "Uncertain");
+  assert.equal(
+    (await ScheduledOccurrence.findById(occurrence._id)).status,
+    "uncertain",
+  );
+  const fencedSchedule = await Schedule.findById(schedule._id);
+  assert.equal(fencedSchedule.runningOccurrenceId, null);
+  const staleCompletion = await Execution.updateOne(
+    {
+      _id: execution._id,
+      occurrenceId: occurrence._id,
+      status: "Running",
+      scheduleVersion: 1,
+      lockOwnerToken: "edit-token",
+      lockGeneration: 1,
+    },
+    { $set: { status: "Success" } },
+  );
+  assert.equal(staleCompletion.modifiedCount, 0);
+});
+
+test("recurrence edit fences an existing scheduler claim", async () => {
+  const owner = await authenticatedAgent("scheduler-claim-edit-race@example.com");
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Claim edit race" });
+  const workflowId = workflow.body.data._id;
+  await saveScheduleWorkflowGraph(owner, workflowId);
+  const user = await User.findOne({
+    email: "scheduler-claim-edit-race@example.com",
+  });
+  const schedule = await Schedule.create({
+    workflowId,
+    ownerId: user._id,
+    status: "active",
+    active: true,
+    type: "daily",
+    timezone: "UTC",
+    time: "09:00",
+    nextRunAt: new Date(Date.now() - 60_000),
+  });
+
+  const claimed = await claimSchedule(new Date());
+  assert.ok(claimed);
+  assert.equal(claimed.coordinationEpoch, 1);
+
+  const updated = await owner
+    .patch(`/api/workflows/${workflowId}/schedules/${schedule._id}`)
+    .set("Origin", clientOrigin)
+    .send({ time: "10:00" });
+
+  assert.equal(updated.status, 200);
+  const unchanged = await Schedule.findById(schedule._id);
+  assert.equal(unchanged.time, "10:00");
+  assert.equal(unchanged.claimToken, null);
+  assert.equal(unchanged.coordinationEpoch, 2);
+});
+
+test("concurrent recurrence edits allow only one winner", async () => {
+  const owner = await authenticatedAgent("scheduler-concurrent-edit@example.com");
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Concurrent recurrence edit" });
+  const workflowId = workflow.body.data._id;
+  await saveScheduleWorkflowGraph(owner, workflowId);
+  const user = await User.findOne({
+    email: "scheduler-concurrent-edit@example.com",
+  });
+  const schedule = await Schedule.create({
+    workflowId,
+    ownerId: user._id,
+    status: "active",
+    active: true,
+    type: "daily",
+    timezone: "UTC",
+    time: "09:00",
+    nextRunAt: new Date(Date.now() - 60_000),
+  });
+
+  const results = await Promise.all([
+    owner
+      .patch(`/api/workflows/${workflowId}/schedules/${schedule._id}`)
+      .set("Origin", clientOrigin)
+      .send({ time: "10:00" }),
+    owner
+      .patch(`/api/workflows/${workflowId}/schedules/${schedule._id}`)
+      .set("Origin", clientOrigin)
+      .send({ time: "11:00" }),
+  ]);
+
+  assert.equal(results.filter(({ status }) => status === 200).length, 1);
+  assert.equal(results.filter(({ status }) => status === 409).length, 1);
+  const updated = await Schedule.findById(schedule._id);
+  assert.equal(updated.version, 2);
+  assert.ok(["10:00", "11:00"].includes(updated.time));
+});
+
+test("dispatch reservation makes recurrence fencing Uncertain", async () => {
+  const owner = await authenticatedAgent("scheduler-dispatch-fence@example.com");
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Dispatch fence" });
+  const workflowId = workflow.body.data._id;
+  await saveScheduleWorkflowGraph(owner, workflowId);
+  const user = await User.findOne({
+    email: "scheduler-dispatch-fence@example.com",
+  });
+  const schedule = await Schedule.create({
+    workflowId,
+    ownerId: user._id,
+    status: "active",
+    active: true,
+    type: "daily",
+    timezone: "UTC",
+    time: "09:00",
+    nextRunAt: new Date(Date.now() - 60_000),
+    claimedBy: "dispatch-worker",
+    claimToken: "dispatch-token",
+    coordinationEpoch: 1,
+  });
+  const occurrence = await ScheduledOccurrence.create({
+    scheduleId: schedule._id,
+    ownerId: user._id,
+    workflowId,
+    intendedAt: schedule.nextRunAt,
+    uniqueKey: `${schedule._id}:${schedule.nextRunAt.toISOString()}`,
+    scheduleVersion: 1,
+    status: "running",
+    claimToken: "dispatch-token",
+    claimedBy: "dispatch-worker",
+    coordinationEpoch: 1,
+  });
+  schedule.runningOccurrenceId = occurrence._id;
+  schedule.dispatchReservation = {
+    reservationId: "dispatch-reservation",
+    scheduleId: schedule._id,
+    occurrenceId: occurrence._id,
+    executionId: null,
+    claimToken: "dispatch-token",
+    claimedBy: "dispatch-worker",
+    scheduleVersion: 1,
+    coordinationEpoch: 1,
+  };
+  await schedule.save();
+  const execution = await Execution.create({
+    workflowId,
+    ownerId: user._id,
+    triggerType: "schedule",
+    status: "Running",
+    scheduleId: schedule._id,
+    occurrenceId: occurrence._id,
+    scheduledFor: schedule.nextRunAt,
+    scheduleTimezone: "UTC",
+    scheduleVersion: 1,
+    actionsStarted: false,
+    claimedBy: "dispatch-worker",
+    coordinationEpoch: 1,
+    dispatchReservationId: "dispatch-reservation",
+    lockOwnerToken: "dispatch-token",
+    lockGeneration: 1,
+    snapshot: { name: "Dispatch fence", nodes: [], edges: [] },
+  });
+  await ScheduledOccurrence.updateOne(
+    { _id: occurrence._id },
+    { $set: { executionId: execution._id } },
+  );
+
+  const updated = await owner
+    .patch(`/api/workflows/${workflowId}/schedules/${schedule._id}`)
+    .set("Origin", clientOrigin)
+    .send({ time: "10:00" });
+  assert.equal(updated.status, 200);
+
+  const fencedExecution = await Execution.findById(execution._id);
+  const fencedOccurrence = await ScheduledOccurrence.findById(occurrence._id);
+  const fencedSchedule = await Schedule.findById(schedule._id);
+  assert.equal(fencedExecution.status, "Uncertain");
+  assert.equal(fencedExecution.error.code, "SCHEDULE_EDIT_AFTER_DISPATCH_RESERVATION");
+  assert.equal(fencedOccurrence.status, "uncertain");
+  assert.equal(fencedSchedule.coordinationState, "idle");
+  assert.equal(fencedSchedule.pendingFence.status, "completed");
+});
+
+test("pending-fence recovery at pre-execution crash state", async () => {
+  const owner = await authenticatedAgent("scheduler-pending-fence@example.com");
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Pending fence recovery" });
+  const workflowId = workflow.body.data._id;
+  await saveScheduleWorkflowGraph(owner, workflowId);
+  const user = await User.findOne({
+    email: "scheduler-pending-fence@example.com",
+  });
+  const schedule = await Schedule.create({
+    workflowId,
+    ownerId: user._id,
+    status: "active",
+    active: true,
+    type: "daily",
+    timezone: "UTC",
+    time: "09:00",
+    nextRunAt: new Date(Date.now() - 60_000),
+    coordinationState: "fencing",
+    claimedBy: null,
+    claimToken: null,
+  });
+  const intendedAt = schedule.nextRunAt;
+  const occurrence = await ScheduledOccurrence.create({
+    scheduleId: schedule._id,
+    ownerId: user._id,
+    workflowId,
+    intendedAt,
+    uniqueKey: `${schedule._id}:${intendedAt.toISOString()}`,
+    scheduleVersion: 1,
+    status: "claimed",
+    claimToken: "crashed-claim",
+    claimedBy: "crashed-worker",
+    coordinationEpoch: 1,
+  });
+  schedule.pendingFence = {
+    fenceId: "pending-fence",
+    status: "pending",
+    scheduleVersion: 1,
+    coordinationEpoch: 1,
+    claimToken: "crashed-claim",
+    claimedBy: "crashed-worker",
+    occurrenceId: occurrence._id,
+    executionId: null,
+    lockGeneration: null,
+    dispatchReservation: null,
+  };
+  await schedule.save();
+
+  await recoverExpiredSchedulerState();
+
+  const recoveredSchedule = await Schedule.findById(schedule._id);
+  const recoveredOccurrence = await ScheduledOccurrence.findById(occurrence._id);
+  assert.equal(recoveredSchedule.coordinationState, "idle");
+  assert.equal(recoveredSchedule.pendingFence.status, "completed");
+  assert.equal(recoveredOccurrence.status, "failed");
+  assert.equal(recoveredSchedule.runningOccurrenceId, null);
+});
+
 test("expired ownership recovery marks running executions uncertain", async () => {
   const owner = await authenticatedAgent("scheduler-recovery@example.com");
   const workflow = await owner
@@ -1284,6 +2598,10 @@ test("expired ownership recovery marks running executions uncertain", async () =
     claimToken: "expired-token",
     leaseExpiresAt: new Date(Date.now() - 60_000),
   });
+  await Schedule.updateOne(
+    { _id: schedule._id },
+    { $set: { runningOccurrenceId: occurrence._id } },
+  );
   const execution = await Execution.create({
     workflowId,
     ownerId: user._id,
@@ -1294,6 +2612,9 @@ test("expired ownership recovery marks running executions uncertain", async () =
     scheduledFor: schedule.nextRunAt,
     scheduleTimezone: "UTC",
     scheduleVersion: 1,
+    actionsStarted: true,
+    lockOwnerToken: "expired-token",
+    lockGeneration: 1,
     snapshot: { name: "Recovery workflow", nodes: [], edges: [] },
   });
   await ScheduledOccurrence.updateOne(
@@ -1317,8 +2638,243 @@ test("expired ownership recovery marks running executions uncertain", async () =
     (await ScheduledOccurrence.findById(occurrence._id)).status,
     "uncertain",
   );
+  assert.equal((await Schedule.findById(schedule._id)).runningOccurrenceId, null);
   const lock = await WorkflowExecutionLock.findOne({ workflowId });
-  assert.equal(lock.ownerToken, null);
+  assert.notEqual(lock.ownerToken, null);
+  assert.ok(lock.expiresAt > new Date());
+  await releaseWorkflowLock(lock, lock.ownerToken);
+});
+
+test("concurrent recovery workers fence and terminalize one expired execution", async () => {
+  const owner = await authenticatedAgent("scheduler-concurrent-recovery@example.com");
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Concurrent recovery" });
+  const workflowId = workflow.body.data._id;
+  await saveScheduleWorkflowGraph(owner, workflowId);
+  const user = await User.findOne({
+    email: "scheduler-concurrent-recovery@example.com",
+  });
+  const intendedAt = new Date(Date.now() - 60_000);
+  const schedule = await Schedule.create({
+    workflowId,
+    ownerId: user._id,
+    status: "active",
+    active: true,
+    type: "interval",
+    timezone: "UTC",
+    intervalMinutes: 15,
+    startAt: intendedAt,
+    nextRunAt: intendedAt,
+    claimToken: "concurrent-expired-token",
+    leaseExpiresAt: new Date(Date.now() - 60_000),
+  });
+  const occurrence = await ScheduledOccurrence.create({
+    scheduleId: schedule._id,
+    ownerId: user._id,
+    workflowId,
+    intendedAt,
+    uniqueKey: `${schedule._id}:${intendedAt.toISOString()}`,
+    scheduleVersion: schedule.version,
+    status: "running",
+    claimToken: schedule.claimToken,
+    leaseExpiresAt: new Date(Date.now() - 60_000),
+  });
+  schedule.runningOccurrenceId = occurrence._id;
+  await schedule.save();
+  const execution = await Execution.create({
+    workflowId,
+    ownerId: user._id,
+    triggerType: "schedule",
+    status: "Running",
+    scheduleId: schedule._id,
+    occurrenceId: occurrence._id,
+    scheduledFor: intendedAt,
+    scheduleTimezone: "UTC",
+    scheduleVersion: schedule.version,
+    actionsStarted: true,
+    lockOwnerToken: schedule.claimToken,
+    lockGeneration: 1,
+    snapshot: { name: "Concurrent recovery", nodes: [], edges: [] },
+  });
+  await ScheduledOccurrence.updateOne(
+    { _id: occurrence._id },
+    { $set: { executionId: execution._id } },
+  );
+  await WorkflowExecutionLock.create({
+    workflowId,
+    ownerId: user._id,
+    ownerToken: schedule.claimToken,
+    generation: 1,
+    expiresAt: new Date(Date.now() - 60_000),
+  });
+
+  await Promise.all([
+    recoverExpiredSchedulerState(),
+    recoverExpiredSchedulerState(),
+  ]);
+
+  assert.equal((await Execution.findById(execution._id)).status, "Uncertain");
+  assert.equal(
+    (await ScheduledOccurrence.findById(occurrence._id)).status,
+    "uncertain",
+  );
+  assert.equal((await Schedule.findById(schedule._id)).runningOccurrenceId, null);
+  const lock = await WorkflowExecutionLock.findOne({ workflowId });
+  assert.equal(lock.generation, 2);
+  assert.notEqual(lock.ownerToken, schedule.claimToken);
+  await releaseWorkflowLock(lock, lock.ownerToken);
+});
+
+test("orphan recovery cannot clear a newer occurrence pointer", async () => {
+  const owner = await authenticatedAgent("scheduler-stale-orphan@example.com");
+  const workflow = await owner
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({ name: "Stale orphan owner" });
+  const workflowId = workflow.body.data._id;
+  await saveScheduleWorkflowGraph(owner, workflowId);
+  const user = await User.findOne({
+    email: "scheduler-stale-orphan@example.com",
+  });
+  const intendedAt = new Date(Date.now() - 60_000);
+  const schedule = await Schedule.create({
+    workflowId,
+    ownerId: user._id,
+    status: "active",
+    active: true,
+    type: "interval",
+    timezone: "UTC",
+    intervalMinutes: 15,
+    startAt: intendedAt,
+    nextRunAt: intendedAt,
+    claimToken: "new-owner-token",
+    leaseExpiresAt: new Date(Date.now() + 60_000),
+  });
+  const staleOccurrence = await ScheduledOccurrence.create({
+    scheduleId: schedule._id,
+    ownerId: user._id,
+    workflowId,
+    intendedAt: new Date(intendedAt.getTime() - 15 * 60_000),
+    uniqueKey: `${schedule._id}:stale`,
+    scheduleVersion: schedule.version,
+    status: "running",
+    claimToken: "old-owner-token",
+    leaseExpiresAt: new Date(Date.now() - 60_000),
+  });
+  const currentOccurrence = await ScheduledOccurrence.create({
+    scheduleId: schedule._id,
+    ownerId: user._id,
+    workflowId,
+    intendedAt,
+    uniqueKey: `${schedule._id}:${intendedAt.toISOString()}`,
+    scheduleVersion: schedule.version,
+    status: "running",
+    claimToken: "new-owner-token",
+    leaseExpiresAt: new Date(Date.now() + 60_000),
+  });
+  schedule.runningOccurrenceId = currentOccurrence._id;
+  await schedule.save();
+
+  await recoverExpiredSchedulerState();
+
+  const recoveredSchedule = await Schedule.findById(schedule._id);
+  assert.equal(
+    (await ScheduledOccurrence.findById(staleOccurrence._id)).status,
+    "failed",
+  );
+  assert.equal(
+    recoveredSchedule.runningOccurrenceId.toString(),
+    currentOccurrence._id.toString(),
+  );
+  assert.equal(recoveredSchedule.claimToken, "new-owner-token");
+});
+
+test("execution history is paginated, owner-scoped, and exposes safe details", async () => {
+  const owner = await authenticatedAgent("execution-history-owner@example.com");
+  const other = await authenticatedAgent("execution-history-other@example.com");
+  const ownerUser = await User.findOne({ email: "execution-history-owner@example.com" });
+  const otherUser = await User.findOne({ email: "execution-history-other@example.com" });
+  const workflow = await Workflow.create({
+    ownerId: ownerUser._id,
+    name: "History workflow",
+    nodes: [],
+    edges: [],
+  });
+  const otherWorkflow = await Workflow.create({
+    ownerId: otherUser._id,
+    name: "Other history workflow",
+    nodes: [],
+    edges: [],
+  });
+
+  const uncertain = await Execution.create({
+    workflowId: workflow._id,
+    ownerId: ownerUser._id,
+    triggerType: "schedule",
+    status: "Uncertain",
+    scheduledFor: new Date("2026-12-08T04:30:00.000Z"),
+    scheduleTimezone: "Asia/Kolkata",
+    snapshot: { name: "History workflow", nodes: [], edges: [] },
+    error: {
+      code: "EXECUTION_LEASE_LOST",
+      message: "Scheduled execution lease expired",
+    },
+  });
+  await Execution.create({
+    workflowId: workflow._id,
+    ownerId: ownerUser._id,
+    triggerType: "manual",
+    status: "Success",
+    snapshot: { name: "History workflow", nodes: [], edges: [] },
+  });
+  await Execution.create({
+    workflowId: otherWorkflow._id,
+    ownerId: otherUser._id,
+    triggerType: "manual",
+    status: "Success",
+    snapshot: { name: "Other history workflow", nodes: [], edges: [] },
+  });
+
+  const list = await owner
+    .get(`/api/workflows/${workflow.id}/executions?page=1&limit=1`)
+    .set("Origin", clientOrigin);
+  assert.equal(list.status, 200);
+  assert.equal(list.body.data.executions.length, 1);
+  assert.equal(list.body.data.pagination.total, 2);
+  assert.equal(list.body.data.pagination.totalPages, 2);
+  assert.equal(list.body.data.pagination.hasNextPage, true);
+
+  const detail = await owner
+    .get(`/api/executions/${uncertain.id}`)
+    .set("Origin", clientOrigin);
+  assert.equal(detail.status, 200);
+  assert.equal(detail.body.data.status, "Uncertain");
+  assert.equal(detail.body.data.triggerType, "schedule");
+  assert.equal(detail.body.data.scheduleTimezone, "Asia/Kolkata");
+  assert.equal(detail.body.data.error.code, "EXECUTION_LEASE_LOST");
+
+  const logs = await owner
+    .get(`/api/executions/${uncertain.id}/logs`)
+    .set("Origin", clientOrigin);
+  assert.equal(logs.status, 200);
+  assert.deepEqual(logs.body.data.nodeLogs, []);
+
+  const foreignWorkflow = await other
+    .get(`/api/workflows/${workflow.id}/executions`)
+    .set("Origin", clientOrigin);
+  assert.equal(foreignWorkflow.status, 404);
+
+  const foreignDetail = await other
+    .get(`/api/executions/${uncertain.id}`)
+    .set("Origin", clientOrigin);
+  assert.equal(foreignDetail.status, 404);
+
+  const invalidPagination = await owner
+    .get(`/api/workflows/${workflow.id}/executions?page=0&limit=101`)
+    .set("Origin", clientOrigin);
+  assert.equal(invalidPagination.status, 400);
 });
 
 test("rejects invalid schedules and interval values below 15 minutes", async () => {

@@ -1,3 +1,17 @@
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+
+import ScheduleForm from "./ScheduleForm.jsx";
+import {
+  formatScheduleTimestamp,
+  getScheduleActions,
+  getScheduleStatus,
+  scheduleNextRunSummary,
+  scheduleRecurrenceSummary,
+  scheduleStatusLabel,
+  scheduleTypeLabel,
+} from "../../../utils/schedule-display.js";
+
 const conditionOperators = [
   ["equals", "Equals"],
   ["notEquals", "Does not equal"],
@@ -6,6 +20,13 @@ const conditionOperators = [
   ["lessThan", "Less than"],
   ["exists", "Exists"],
 ];
+const scheduleStatusClasses = {
+  active: "bg-[#e9f7ef] text-[#24784e]",
+  paused: "bg-[#f4f4f5] text-[#525252]",
+  completed: "bg-[#e8f1ff] text-[#285dc4]",
+  cancelled: "bg-[#fff1f2] text-[#b42332]",
+  unknown: "bg-[#f4f4f5] text-[#525252]",
+};
 
 function NodeConfigurationPanel({
   node,
@@ -24,12 +45,43 @@ function NodeConfigurationPanel({
   webhookUrl,
   schedules = [],
   schedulesBusy = false,
+  schedulesLoading = false,
   schedulesError = "",
+  schedulesLoadError = "",
+  onRefreshSchedules,
   onCreateSchedule,
+  onUpdateSchedule,
+  onDiscardScheduleChange,
   onSetScheduleActive,
+  onCancelSchedule,
   onDeleteSchedule,
+  onLoadMoreSchedules,
+  schedulesHasNext = false,
 }) {
   const config = node?.data?.config || {};
+  const [creatingSchedule, setCreatingSchedule] = useState(false);
+  const [editingSchedule, setEditingSchedule] = useState(null);
+  const scheduleDialogOpen = creatingSchedule || Boolean(editingSchedule);
+  const scheduleDialogTrigger = useRef(null);
+
+  function closeScheduleForm() {
+    setCreatingSchedule(false);
+    setEditingSchedule(null);
+    scheduleDialogTrigger.current?.focus();
+  }
+
+  useEffect(() => {
+    if (!scheduleDialogOpen || schedulesBusy) {
+      return undefined;
+    }
+    function closeOnEscape(event) {
+      if (event.key === "Escape") {
+        closeScheduleForm();
+      }
+    }
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [scheduleDialogOpen, schedulesBusy]);
 
   return (
     <aside
@@ -93,64 +145,217 @@ function NodeConfigurationPanel({
               )}
 
               {(config.triggerType || "manual") === "schedule" && (
-                <div className="grid gap-2 max-[760px]:col-span-full">
+                <section
+                  aria-label="Workflow schedules"
+                  className="grid gap-2 max-[760px]:col-span-full"
+                >
+                  <h3 className="m-0 text-sm font-medium text-[#262626]">
+                    Schedules for {workflow?.name || "this workflow"}
+                  </h3>
+                  {schedules.some((schedule) => schedule._draftAction) && (
+                    <p className="m-0 text-xs leading-[1.5] text-[#737373]">
+                      Schedule changes are drafts until you save the workflow.
+                    </p>
+                  )}
                   <button
                     className="min-h-9 rounded-lg border border-transparent bg-[#285dc4] text-xs font-medium text-white hover:bg-[#214eaa] disabled:cursor-not-allowed disabled:opacity-50"
                     disabled={schedulesBusy}
-                    onClick={onCreateSchedule}
+                    onClick={(event) => {
+                      scheduleDialogTrigger.current = event.currentTarget;
+                      setEditingSchedule(null);
+                      setCreatingSchedule(true);
+                    }}
                     type="button"
                   >
-                    {schedulesBusy ? "Working…" : "Create one-hour schedule"}
+                    Create schedule
                   </button>
-                  {schedules.map((schedule) => (
-                    <div
-                      className="grid gap-2 rounded-lg border border-[#e5e5e7] p-2"
-                      key={schedule._id}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <strong className="text-xs text-[#525252]">
-                          {schedule.name}
-                        </strong>
+                  {schedules.map((schedule) => {
+                    const status = getScheduleStatus(schedule);
+                    const actions = getScheduleActions(schedule);
+                    const isDraft = Boolean(schedule._draftAction);
+                    const isPendingDelete =
+                      schedule._draftAction === "delete";
+                    return (
+                      <div
+                        className="grid gap-2 rounded-lg border border-[#e5e5e7] p-2"
+                        key={schedule._id}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <strong className="text-xs text-[#525252]">
+                            {schedule.name} · {scheduleTypeLabel(schedule.type)}
+                          </strong>
+                          <span
+                            className={`rounded-md px-2 py-1 text-xs font-medium ${scheduleStatusClasses[isPendingDelete ? "cancelled" : status]}`}
+                          >
+                            {isPendingDelete
+                              ? "Delete pending"
+                              : isDraft
+                                ? "Unsaved"
+                                : scheduleStatusLabel(status)}
+                          </span>
+                        </div>
                         <span className="text-xs text-[#737373]">
-                          {schedule.status || (schedule.active ? "active" : "paused")}
+                          {scheduleRecurrenceSummary(schedule)}
                         </span>
+                        {!isDraft && (
+                          <span className="text-xs text-[#737373]">
+                            Next: {scheduleNextRunSummary(schedule)} (
+                            {schedule.timezone || "UTC"})
+                          </span>
+                        )}
+                        {!isDraft && schedule.lastRunAt && (
+                          <span className="text-xs text-[#737373]">
+                            Last run:{" "}
+                            {formatScheduleTimestamp(
+                              schedule.lastRunAt,
+                              schedule.timezone || "UTC",
+                            )}
+                          </span>
+                        )}
+                        <div className="flex flex-wrap gap-2">
+                          {isDraft ? (
+                            isPendingDelete ? (
+                              <button
+                                className="min-h-9 rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium text-[#525252]"
+                                disabled={schedulesBusy}
+                                onClick={() =>
+                                  onDiscardScheduleChange(schedule._draftKey)
+                                }
+                                type="button"
+                              >
+                                Undo delete
+                              </button>
+                            ) : (
+                              <>
+                                <button
+                                  className="min-h-9 rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium text-[#525252]"
+                                  disabled={schedulesBusy}
+                                  onClick={(event) => {
+                                    scheduleDialogTrigger.current =
+                                      event.currentTarget;
+                                    setCreatingSchedule(false);
+                                    setEditingSchedule(schedule);
+                                  }}
+                                  type="button"
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  className="min-h-9 rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium text-[#525252]"
+                                  disabled={schedulesBusy}
+                                  onClick={() =>
+                                    onDiscardScheduleChange(schedule._draftKey)
+                                  }
+                                  type="button"
+                                >
+                                  {schedule._draftAction === "create"
+                                    ? "Discard schedule"
+                                    : "Discard changes"}
+                                </button>
+                              </>
+                            )
+                          ) : (
+                            <>
+                              {actions.canEdit && (
+                                <button
+                                  className="min-h-9 rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium text-[#525252] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                                  disabled={schedulesBusy}
+                                  onClick={(event) => {
+                                    scheduleDialogTrigger.current =
+                                      event.currentTarget;
+                                    setCreatingSchedule(false);
+                                    setEditingSchedule(schedule);
+                                  }}
+                                  type="button"
+                                >
+                                  Edit
+                                </button>
+                              )}
+                              {(actions.canPause || actions.canResume) && (
+                                <button
+                                  className="min-h-9 rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium text-[#525252] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                                  disabled={schedulesBusy}
+                                  onClick={() =>
+                                    onSetScheduleActive(
+                                      schedule._id,
+                                      actions.canResume,
+                                    )
+                                  }
+                                  type="button"
+                                >
+                                  {actions.canPause ? "Pause" : "Resume"}
+                                </button>
+                              )}
+                              {actions.canCancel && (
+                                <button
+                                  className="min-h-9 rounded-lg border border-[#f0d2d5] bg-white px-3 text-xs font-medium text-[#b42332] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                                  disabled={schedulesBusy}
+                                  onClick={() =>
+                                    onCancelSchedule(schedule._id)
+                                  }
+                                  type="button"
+                                >
+                                  Cancel
+                                </button>
+                              )}
+                              {actions.canDelete && (
+                                <button
+                                  className="min-h-9 rounded-lg border border-[#f0d2d5] bg-white px-3 text-xs font-medium text-[#b42332] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                                  disabled={schedulesBusy}
+                                  onClick={() =>
+                                    onDeleteSchedule(schedule._id)
+                                  }
+                                  type="button"
+                                >
+                                  Delete
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
                       </div>
-                      {schedule.nextRunAt && (
-                        <span className="text-xs text-[#737373]">
-                          Next: {new Date(schedule.nextRunAt).toLocaleString()}
-                        </span>
-                      )}
-                      <button
-                        className="min-h-9 rounded-lg border border-[#d4d4d8] bg-white text-xs font-medium text-[#525252]"
-                        disabled={schedulesBusy}
-                        onClick={() =>
-                          onSetScheduleActive(
-                            schedule._id,
-                            !(schedule.status === "active" || schedule.active),
-                          )
-                        }
-                        type="button"
-                      >
-                        {schedule.status === "active" || schedule.active
-                          ? "Pause"
-                          : "Activate"}
-                      </button>
-                      <button
-                        className="min-h-9 rounded-lg border border-[#f0d2d5] bg-white text-xs font-medium text-[#b42332]"
-                        disabled={schedulesBusy}
-                        onClick={() => onDeleteSchedule(schedule._id)}
-                        type="button"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ))}
-                  {schedulesError && (
-                    <p className="m-0 text-xs text-[#b42332]" role="alert">
-                      {schedulesError}
+                    );
+                  })}
+                  {schedulesHasNext && (
+                    <button
+                      className="min-h-9 rounded-lg border border-[#d4d4d8] bg-white text-xs font-medium text-[#525252] hover:bg-[#f4f4f5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] disabled:cursor-not-allowed disabled:opacity-50"
+                      disabled={schedulesLoading || schedulesBusy}
+                      onClick={onLoadMoreSchedules}
+                      type="button"
+                    >
+                      Load more
+                    </button>
+                  )}
+                  {schedulesLoading && (
+                    <p className="m-0 text-xs text-[#737373]" role="status">
+                      Loading schedules…
                     </p>
                   )}
-                </div>
+                  {!schedulesLoading &&
+                    !schedulesLoadError &&
+                    schedules.length === 0 && (
+                      <p className="m-0 text-xs text-[#737373]">
+                        No schedules for this workflow yet.
+                      </p>
+                    )}
+                  {!creatingSchedule &&
+                    !editingSchedule &&
+                    schedulesLoadError && (
+                      <div className="grid gap-2">
+                        <p className="m-0 text-xs text-[#b42332]" role="alert">
+                          {schedulesLoadError}
+                        </p>
+                        <button
+                          className="min-h-9 justify-self-start rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium text-[#525252]"
+                          disabled={schedulesLoading}
+                          onClick={onRefreshSchedules}
+                          type="button"
+                        >
+                          Retry loading schedules
+                        </button>
+                      </div>
+                    )}
+                </section>
               )}
 
               {(config.triggerType || "manual") === "webhook" && (
@@ -514,6 +719,65 @@ function NodeConfigurationPanel({
           </button>
         </div>
       )}
+      {scheduleDialogOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 grid place-items-center bg-black/25 p-4"
+            role="presentation"
+            onMouseDown={(event) => {
+              if (event.currentTarget === event.target && !schedulesBusy) {
+                closeScheduleForm();
+              }
+            }}
+          >
+            <section
+              aria-labelledby="schedule-dialog-title"
+              aria-modal="true"
+              className="max-h-[min(88vh,720px)] w-full max-w-[520px] overflow-y-auto rounded-xl border border-[#e5e5e7] bg-white p-5 shadow-[0_8px_24px_rgba(23,23,23,0.12)]"
+              role="dialog"
+            >
+              <header className="mb-4 flex items-start justify-between gap-4">
+                <div>
+                  <p className="m-0 text-xs text-[#737373]">
+                    Workflow schedule
+                  </p>
+                  <h2
+                    className="mt-1 text-lg font-medium text-[#171717]"
+                    id="schedule-dialog-title"
+                  >
+                    {editingSchedule ? "Edit schedule" : "Create schedule"}
+                  </h2>
+                </div>
+                <button
+                  aria-label="Close dialog"
+                  autoFocus
+                  className="grid size-8 shrink-0 place-items-center rounded-lg border border-[#e5e5e7] bg-white text-lg leading-none text-[#737373] hover:bg-[#f4f4f5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] disabled:cursor-not-allowed"
+                  disabled={schedulesBusy}
+                  onClick={closeScheduleForm}
+                  type="button"
+                >
+                  ×
+                </button>
+              </header>
+              <p className="mb-4 text-xs leading-[1.5] text-[#737373]">
+                Schedule changes remain drafts until you save the workflow.
+              </p>
+              <ScheduleForm
+                busy={schedulesBusy}
+                error={schedulesError}
+                key={editingSchedule?._id || "create"}
+                onCancel={closeScheduleForm}
+                onSave={(payload) =>
+                  editingSchedule
+                    ? onUpdateSchedule(editingSchedule._id, payload)
+                    : onCreateSchedule(payload)
+                }
+                schedule={editingSchedule}
+              />
+            </section>
+          </div>,
+          document.body,
+        )}
     </aside>
   );
 }

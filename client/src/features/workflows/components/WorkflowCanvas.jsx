@@ -27,6 +27,7 @@ function WorkflowCanvas({
   onEdgesChange,
   onConnect,
   onAddNode,
+  onDeleteNode,
   onSelectNode,
   selectedNodeId,
   canConnect,
@@ -64,7 +65,7 @@ function WorkflowCanvas({
       }}
       onDrop={handleDrop}
     >
-      <SelectedNodeContext.Provider value={selectedNodeId}>
+      <SelectedNodeContext.Provider value={{ selectedNodeId, onDeleteNode }}>
         <ReactFlow
           className="h-full w-full"
           defaultEdgeOptions={{
@@ -119,8 +120,7 @@ function ConditionNode(props) {
 }
 
 function NodeCard({ data, id, selected, kind, title }) {
-  const { deleteElements } = useReactFlow();
-  const selectedNodeId = useContext(SelectedNodeContext);
+  const { selectedNodeId, onDeleteNode } = useContext(SelectedNodeContext);
   const isSelected = selected || id === selectedNodeId;
   const config = data.config || {};
   const handleStyle = {
@@ -145,7 +145,7 @@ function NodeCard({ data, id, selected, kind, title }) {
         className="nodrag nopan pointer-events-none absolute -right-2 -top-2 z-10 grid size-6 place-items-center rounded-full border border-[#e5e5e7] bg-white text-[15px] leading-none text-[#b42332] opacity-0 shadow-sm transition-opacity hover:bg-[#fef2f2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b42332] group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
         onClick={(event) => {
           event.stopPropagation();
-          void deleteElements({ nodes: [{ id }] });
+          onDeleteNode(id);
         }}
         type="button"
       >

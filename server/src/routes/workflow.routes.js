@@ -7,12 +7,14 @@ import {
   executeWorkflowManually,
   getWorkflow,
   listWorkflows,
+  listWorkflowExecutions,
   revokeWebhookCredential,
   setWorkflowActivation,
   updateWorkflow,
 } from "../controllers/workflow.controller.js";
 import {
   createSchedule,
+  cancelSchedule,
   deleteSchedule,
   getSchedule,
   listSchedules,
@@ -62,6 +64,7 @@ router.post(
   createSchedule,
 );
 router.get("/:id/schedules", listSchedules);
+router.get("/:id/executions", listWorkflowExecutions);
 router.get("/:id/schedules/:scheduleId", getSchedule);
 router.patch(
   "/:id/schedules/:scheduleId",
@@ -75,6 +78,7 @@ router.patch(
 );
 router.post("/:id/schedules/:scheduleId/pause", pauseSchedule);
 router.post("/:id/schedules/:scheduleId/resume", resumeSchedule);
+router.post("/:id/schedules/:scheduleId/cancel", cancelSchedule);
 router.delete("/:id/schedules/:scheduleId", deleteSchedule);
 router.delete("/:id", deleteWorkflow);
 router.post(

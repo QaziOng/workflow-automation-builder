@@ -32,6 +32,19 @@ const scheduledOccurrenceSchema = new mongoose.Schema(
     },
     claimToken: { type: String, default: null },
     leaseExpiresAt: Date,
+    claimedBy: { type: String, default: null },
+    coordinationEpoch: {
+      type: Number,
+      required: true,
+      default: 0,
+      min: 0,
+    },
+    coordinationState: {
+      type: String,
+      required: true,
+      enum: ["idle", "fencing"],
+      default: "idle",
+    },
   },
   { timestamps: true },
 );
@@ -43,6 +56,10 @@ scheduledOccurrenceSchema.index(
 scheduledOccurrenceSchema.index(
   { uniqueKey: 1 },
   { unique: true, name: "stable_schedule_occurrence_key" },
+);
+scheduledOccurrenceSchema.index(
+  { status: 1, leaseExpiresAt: 1 },
+  { name: "recover_expired_schedule_occurrences" },
 );
 
 const ScheduledOccurrence = mongoose.model(
