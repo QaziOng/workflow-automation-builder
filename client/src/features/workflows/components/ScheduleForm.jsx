@@ -299,11 +299,12 @@ export default function ScheduleForm({
       {isNewSchedule && (
         <label className="flex items-center gap-2 text-xs font-medium text-[#525252]">
           <input
+            className="cursor-pointer"
             checked={values.active}
             onChange={(event) => updateValue("active", event.target.checked)}
             type="checkbox"
           />
-          Activate schedule immediately
+          <p className="cursor-pointer">Activate schedule immediately</p>
         </label>
       )}
 
@@ -320,7 +321,7 @@ export default function ScheduleForm({
 
       <div className="flex justify-end gap-2">
         <button
-          className="min-h-9 rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium text-[#525252] hover:bg-[#f4f4f5] disabled:cursor-not-allowed disabled:opacity-50"
+          className="cursor-pointer min-h-9 rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium text-[#525252] hover:bg-[#f4f4f5] disabled:cursor-not-allowed disabled:opacity-50"
           disabled={busy}
           onClick={onCancel}
           type="button"
@@ -328,7 +329,7 @@ export default function ScheduleForm({
           Cancel
         </button>
         <button
-          className="min-h-9 rounded-lg border border-transparent bg-[#285dc4] px-3 text-xs font-medium text-white hover:bg-[#214eaa] disabled:cursor-not-allowed disabled:opacity-50"
+          className="cursor-pointer min-h-9 rounded-lg border border-transparent bg-[#285dc4] px-3 text-xs font-medium text-white hover:bg-[#214eaa] disabled:cursor-not-allowed disabled:opacity-50"
           disabled={busy}
           type="submit"
         >

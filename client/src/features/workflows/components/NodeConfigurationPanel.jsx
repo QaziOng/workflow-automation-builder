@@ -158,7 +158,7 @@ function NodeConfigurationPanel({
                     </p>
                   )}
                   <button
-                    className="min-h-9 rounded-lg border border-transparent bg-[#285dc4] text-xs font-medium text-white hover:bg-[#214eaa] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="cursor-pointer min-h-9 rounded-lg border border-transparent bg-[#285dc4] text-xs font-medium text-white hover:bg-[#214eaa] disabled:cursor-not-allowed disabled:opacity-50"
                     disabled={schedulesBusy}
                     onClick={(event) => {
                       scheduleDialogTrigger.current = event.currentTarget;
@@ -227,7 +227,7 @@ function NodeConfigurationPanel({
                             ) : (
                               <>
                                 <button
-                                  className="min-h-9 rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium text-[#525252]"
+                                  className="cursor-pointer min-h-9 rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium text-[#525252]"
                                   disabled={schedulesBusy}
                                   onClick={(event) => {
                                     scheduleDialogTrigger.current =
@@ -240,7 +240,7 @@ function NodeConfigurationPanel({
                                   Edit
                                 </button>
                                 <button
-                                  className="min-h-9 rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium text-[#525252]"
+                                  className="cursor-pointer min-h-9 rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium text-[#525252]"
                                   disabled={schedulesBusy}
                                   onClick={() =>
                                     onDiscardScheduleChange(schedule._draftKey)
@@ -257,7 +257,7 @@ function NodeConfigurationPanel({
                             <>
                               {actions.canEdit && (
                                 <button
-                                  className="min-h-9 rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium text-[#525252] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                                  className="cursor-pointer min-h-9 rounded-lg border border-[#d4d4d8] bg-white hover:bg-[#f4f4f5] px-3 text-xs font-medium text-[#525252] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                                   disabled={schedulesBusy}
                                   onClick={(event) => {
                                     scheduleDialogTrigger.current =
@@ -272,7 +272,7 @@ function NodeConfigurationPanel({
                               )}
                               {(actions.canPause || actions.canResume) && (
                                 <button
-                                  className="min-h-9 rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium text-[#525252] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                                  className="cursor-pointer min-h-9 rounded-lg border border-[#d4d4d8] bg-white hover:bg-[#f4f4f5] px-3 text-xs font-medium text-[#525252] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                                   disabled={schedulesBusy}
                                   onClick={() =>
                                     onSetScheduleActive(
@@ -287,7 +287,7 @@ function NodeConfigurationPanel({
                               )}
                               {actions.canCancel && (
                                 <button
-                                  className="min-h-9 rounded-lg border border-[#f0d2d5] bg-white px-3 text-xs font-medium text-[#b42332] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                                  className="cursor-pointer min-h-9 rounded-lg border border-[#f0d2d5] bg-white hover:bg-[#fff5f5] px-3 text-xs font-medium text-[#b42332] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                                   disabled={schedulesBusy}
                                   onClick={() => onCancelSchedule(schedule._id)}
                                   type="button"
@@ -297,7 +297,7 @@ function NodeConfigurationPanel({
                               )}
                               {actions.canDelete && (
                                 <button
-                                  className="min-h-9 rounded-lg border border-[#f0d2d5] bg-white px-3 text-xs font-medium text-[#b42332] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                                  className="cursor-pointer min-h-9 rounded-lg border border-[#f0d2d5] bg-white px-3 text-xs font-medium text-[#b42332] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
                                   disabled={schedulesBusy}
                                   onClick={() => onDeleteSchedule(schedule._id)}
                                   type="button"
@@ -374,7 +374,7 @@ function NodeConfigurationPanel({
                       </span>
                     </label>
                     <button
-                      className="mt-2 min-h-9 w-full rounded-lg border border-[#d4d4d8] bg-white text-xs font-medium text-[#525252] hover:bg-[#f4f4f5] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="cursor-pointer mt-2 min-h-9 w-full rounded-lg border border-[#d4d4d8] bg-white text-xs font-medium text-[#525252] hover:bg-[#f4f4f5] disabled:cursor-not-allowed disabled:opacity-50"
                       onClick={() => onCopy(webhookUrl, "Webhook URL copied")}
                       type="button"
                     >
@@ -399,7 +399,7 @@ function NodeConfigurationPanel({
                         {credential}
                       </span>
                       <button
-                        className="min-h-9 rounded-lg border border-[#d4bd7f] bg-white text-xs font-medium text-[#805f1c]"
+                        className="cursor-pointer min-h-9 rounded-lg border border-[#d4bd7f] bg-white text-xs font-medium text-[#805f1c] hover:bg-[#fdf8ef]"
                         onClick={() =>
                           onCopy(credential, "Webhook credential copied")
                         }
@@ -411,7 +411,7 @@ function NodeConfigurationPanel({
                   )}
 
                   <button
-                    className="min-h-9 rounded-lg border border-[#d4d4d8] bg-white text-xs font-medium text-[#525252] hover:bg-[#f4f4f5] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="cursor-pointer min-h-9 rounded-lg border border-[#d4d4d8] bg-white text-xs font-medium text-[#525252] hover:bg-[#f4f4f5] disabled:cursor-not-allowed disabled:opacity-50"
                     disabled={webhookBusy}
                     onClick={onGenerateCredential}
                     type="button"
@@ -425,7 +425,7 @@ function NodeConfigurationPanel({
 
                   {workflow?.active ? (
                     <button
-                      className="min-h-9 rounded-lg border border-[#f0d2d5] bg-white text-xs font-medium text-[#b42332] hover:bg-[#fff5f5] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="cursor-pointer min-h-9 rounded-lg border border-[#f0d2d5] bg-white text-xs font-medium text-[#b42332] hover:bg-[#fff5f5] disabled:cursor-not-allowed disabled:opacity-50"
                       disabled={webhookBusy}
                       onClick={onDeactivate}
                       type="button"
@@ -434,7 +434,7 @@ function NodeConfigurationPanel({
                     </button>
                   ) : (
                     <button
-                      className="min-h-9 rounded-lg border border-transparent bg-[#285dc4] text-xs font-medium text-white hover:bg-[#214eaa] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="cursor-pointer min-h-9 rounded-lg border border-transparent bg-[#285dc4] text-xs font-medium text-white hover:bg-[#214eaa] disabled:cursor-not-allowed disabled:opacity-50"
                       disabled={
                         webhookBusy ||
                         (!credential && !workflow?.hasWebhookCredential)
@@ -448,7 +448,7 @@ function NodeConfigurationPanel({
 
                   {workflow?.hasWebhookCredential && (
                     <button
-                      className="min-h-9 rounded-lg border border-[#f0d2d5] bg-white text-xs font-medium text-[#b42332] hover:bg-[#fff5f5] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="cursor-pointer min-h-9 rounded-lg border border-[#f0d2d5] bg-white text-xs font-medium text-[#b42332] hover:bg-[#fff5f5] disabled:cursor-not-allowed disabled:opacity-50"
                       disabled={webhookBusy}
                       onClick={onRevokeCredential}
                       type="button"
@@ -706,7 +706,7 @@ function NodeConfigurationPanel({
           )}
 
           <button
-            className="mt-2 min-h-9 rounded-lg border border-[#f0d2d5] bg-white text-[13px] font-medium text-[#b42332] hover:bg-[#fff5f5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b42332] max-[760px]:col-span-full"
+            className="cursor-pointer mt-2 min-h-9 rounded-lg border border-[#f0d2d5] bg-white text-[13px] font-medium text-[#b42332] hover:bg-[#fff5f5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b42332] max-[760px]:col-span-full"
             onClick={onDelete}
             type="button"
           >

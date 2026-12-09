@@ -53,7 +53,9 @@ function WorkflowEditor({ workflowId }) {
   const [workflow, setWorkflow] = useState(null);
   const [paletteOrder, setPaletteOrder] = useState(() => {
     try {
-      const savedOrder = globalThis.localStorage.getItem(paletteOrderStorageKey);
+      const savedOrder = globalThis.localStorage.getItem(
+        paletteOrderStorageKey,
+      );
       return normalizeNodePaletteOrder(
         savedOrder ? JSON.parse(savedOrder) : [],
         paletteNodes.map(({ type }) => type),
@@ -83,7 +85,8 @@ function WorkflowEditor({ workflowId }) {
   const [executionHistoryPage, setExecutionHistoryPage] = useState(1);
   const [executionHistoryHasNext, setExecutionHistoryHasNext] = useState(false);
   const [selectedExecution, setSelectedExecution] = useState(null);
-  const [selectedExecutionLoading, setSelectedExecutionLoading] = useState(false);
+  const [selectedExecutionLoading, setSelectedExecutionLoading] =
+    useState(false);
   const [webhookCredential, setWebhookCredential] = useState("");
   const [isWebhookBusy, setIsWebhookBusy] = useState(false);
   const [webhookError, setWebhookError] = useState("");
@@ -210,7 +213,9 @@ function WorkflowEditor({ workflowId }) {
       .listSchedules(workflowId, { page: 1, limit: 3 })
       .then((result) => {
         if (isMounted) {
-          setSchedules(Array.isArray(result?.schedules) ? result.schedules : []);
+          setSchedules(
+            Array.isArray(result?.schedules) ? result.schedules : [],
+          );
           setSchedulesPage(result?.pagination?.page || 1);
           setSchedulesHasNext(Boolean(result?.pagination?.hasNextPage));
           setSchedulesWorkflowId(workflowId);
@@ -340,7 +345,9 @@ function WorkflowEditor({ workflowId }) {
   }
 
   function handlePaletteDrop(event, targetType) {
-    const draggedType = event.dataTransfer.getData("application/workflow-palette");
+    const draggedType = event.dataTransfer.getData(
+      "application/workflow-palette",
+    );
     if (!draggedType) {
       return;
     }
@@ -519,9 +526,7 @@ function WorkflowEditor({ workflowId }) {
         page === 1 ? executions : [...current, ...executions],
       );
       setExecutionHistoryPage(result.pagination?.page || page);
-      setExecutionHistoryHasNext(
-        Boolean(result.pagination?.hasNextPage),
-      );
+      setExecutionHistoryHasNext(Boolean(result.pagination?.hasNextPage));
       if (page === 1) {
         setSelectedExecution(null);
       }
@@ -974,7 +979,7 @@ function WorkflowEditor({ workflowId }) {
                 : "All changes saved"}
           </span>
           <button
-            className="min-h-10 rounded-lg border border-transparent bg-[#285dc4] px-4 text-[13px] font-medium text-white hover:bg-[#214eaa] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] disabled:cursor-not-allowed disabled:opacity-50"
+            className="cursor-pointer min-h-10 rounded-lg border border-transparent bg-[#285dc4] px-4 text-[13px] font-medium text-white hover:bg-[#214eaa] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] disabled:cursor-not-allowed disabled:opacity-50"
             disabled={!hasUnsavedChanges || isSaving}
             onClick={saveWorkflow}
             type="button"
@@ -982,7 +987,7 @@ function WorkflowEditor({ workflowId }) {
             {isSaving ? "Saving…" : "Save workflow"}
           </button>
           <button
-            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[#d4d4d8] bg-white px-4 text-[13px] font-medium text-[#404040] hover:border-[#a1a1aa] hover:bg-[#f4f4f5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] disabled:cursor-not-allowed disabled:opacity-50"
+            className="cursor-pointer inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[#d4d4d8] bg-white px-4 text-[13px] font-medium text-[#404040] hover:border-[#a1a1aa] hover:bg-[#f4f4f5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] disabled:cursor-not-allowed disabled:opacity-50"
             onClick={() => {
               setShowHistoryDialog(true);
               loadExecutionHistory(1);
@@ -992,7 +997,7 @@ function WorkflowEditor({ workflowId }) {
             Execution history
           </button>
           <button
-            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[#d4d4d8] bg-white px-4 text-[13px] font-medium text-[#404040] hover:border-[#a1a1aa] hover:bg-[#f4f4f5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] disabled:cursor-not-allowed disabled:opacity-50"
+            className="cursor-pointer inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[#d4d4d8] bg-white px-4 text-[13px] font-medium text-[#404040] hover:border-[#a1a1aa] hover:bg-[#f4f4f5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] disabled:cursor-not-allowed disabled:opacity-50"
             disabled={isSaving || isExecuting || isWebhookBusy}
             onClick={() => {
               setExecutionError("");
@@ -1073,7 +1078,7 @@ function WorkflowEditor({ workflowId }) {
             )}
 
             <button
-              className="mt-4 min-h-10 w-full rounded-lg border border-transparent bg-[#285dc4] px-4 text-[13px] font-medium text-white hover:bg-[#214eaa] disabled:cursor-not-allowed disabled:opacity-50"
+              className="cursor-pointer mt-4 min-h-10 w-full rounded-lg border border-transparent bg-[#285dc4] px-4 text-[13px] font-medium text-white hover:bg-[#214eaa] disabled:cursor-not-allowed disabled:opacity-50"
               disabled={isDirty || isSaving || isExecuting || isWebhookBusy}
               onClick={runWorkflow}
               type="button"
@@ -1184,125 +1189,127 @@ function WorkflowEditor({ workflowId }) {
         </div>
       )}
 
-          {showHistoryDialog && (
-            <div
-              className="fixed inset-0 z-50 grid place-items-center bg-black/25 p-4"
-              role="presentation"
-              onMouseDown={(event) => {
-                if (event.currentTarget === event.target)
-                  setShowHistoryDialog(false);
-              }}
-            >
-              <section
-                aria-labelledby="history-dialog-title"
-                aria-modal="true"
-                className="flex h-[88vh] max-h-[720px] w-full max-w-[900px] flex-col overflow-hidden rounded-xl border border-[#e5e5e7] bg-white shadow-[0_8px_24px_rgba(23,23,23,0.12)]"
-                role="dialog"
+      {showHistoryDialog && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/25 p-4"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.currentTarget === event.target)
+              setShowHistoryDialog(false);
+          }}
+        >
+          <section
+            aria-labelledby="history-dialog-title"
+            aria-modal="true"
+            className="flex h-[88vh] max-h-[720px] w-full max-w-[900px] flex-col overflow-hidden rounded-xl border border-[#e5e5e7] bg-white shadow-[0_8px_24px_rgba(23,23,23,0.12)]"
+            role="dialog"
+          >
+            <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[#e5e5e7] p-5">
+              <div>
+                <h2
+                  className="m-0 text-lg font-medium text-[#171717]"
+                  id="history-dialog-title"
+                >
+                  Execution history
+                </h2>
+                <p className="mt-1 text-[13px] text-[#737373]">
+                  {workflow.name}
+                </p>
+              </div>
+              <button
+                aria-label="Close execution history"
+                className="cursor-pointer grid size-9 place-items-center rounded-lg border border-[#d4d4d8] hover:bg-[#f4f4f5] text-[#525252] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                onClick={() => setShowHistoryDialog(false)}
+                type="button"
               >
-                <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[#e5e5e7] p-5">
-                  <div>
-                    <h2
-                      className="m-0 text-lg font-medium text-[#171717]"
-                      id="history-dialog-title"
-                    >
-                      Execution history
-                    </h2>
-                    <p className="mt-1 text-[13px] text-[#737373]">
-                      {workflow.name}
-                    </p>
-                  </div>
-                  <button
-                    aria-label="Close execution history"
-                    className="grid size-9 place-items-center rounded-lg border border-[#d4d4d8] text-[#525252] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
-                    onClick={() => setShowHistoryDialog(false)}
-                    type="button"
-                  >
-                    ×
-                  </button>
-                </div>
-
-                <div className="grid min-h-0 flex-1 grid-cols-[300px_minmax(0,1fr)] overflow-hidden max-[760px]:grid-cols-1 max-[760px]:grid-rows-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
-                  <aside className="min-h-0 overflow-y-auto overscroll-contain border-r border-[#e5e5e7] p-4 max-[760px]:border-r-0 max-[760px]:border-b">
-                    {executionHistoryLoading && executionHistory.length === 0 ? (
-                      <p className="m-0 text-[13px] text-[#737373]" role="status">
-                        Loading executions…
-                      </p>
-                    ) : executionHistoryError ? (
-                      <div className="grid gap-3">
-                        <p className="m-0 text-[13px] text-[#b42332]" role="alert">
-                          {executionHistoryError}
-                        </p>
-                        <button
-                          className="min-h-9 rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium"
-                          onClick={() => loadExecutionHistory(1)}
-                          type="button"
-                        >
-                          Retry
-                        </button>
-                      </div>
-                    ) : executionHistory.length === 0 ? (
-                      <p className="m-0 text-[13px] text-[#737373]">
-                        No executions recorded for this workflow.
-                      </p>
-                    ) : (
-                      <div className="grid gap-2">
-                        {executionHistory.map((execution) => (
-                          <button
-                            className={`grid gap-2 rounded-lg border p-3 text-left ${
-                              selectedExecution?._id === execution._id
-                                ? "border-[#356fe0] bg-[#eef4ff]"
-                                : "border-[#e5e5e7] bg-white hover:bg-[#f4f4f5]"
-                            } focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]`}
-                            key={execution._id}
-                            onClick={() => openExecutionDetail(execution._id)}
-                            type="button"
-                          >
-                            <span className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-medium text-[#404040]">
-                                {executionTriggerLabel(execution.triggerType)}
-                              </span>
-                              <span className={executionStatusClasses(execution.status)}>
-                                {execution.status}
-                              </span>
-                            </span>
-                            <span className="text-xs text-[#737373]">
-                              {formatExecutionDate(execution, "startedAt")}
-                            </span>
-                          </button>
-                        ))}
-                        {executionHistoryHasNext && (
-                          <button
-                            className="min-h-9 rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium text-[#404040] disabled:opacity-50"
-                            disabled={executionHistoryLoading}
-                            onClick={() =>
-                              loadExecutionHistory(executionHistoryPage + 1)
-                            }
-                            type="button"
-                          >
-                            {executionHistoryLoading ? "Loading…" : "Load more"}
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </aside>
-
-                  <div className="min-h-0 overflow-y-auto overscroll-contain p-5">
-                    {selectedExecutionLoading ? (
-                      <p className="m-0 text-[13px] text-[#737373]" role="status">
-                        Loading execution details…
-                      </p>
-                    ) : selectedExecution ? (
-                      <ExecutionDetail execution={selectedExecution} />
-                    ) : (
-                      <p className="m-0 text-[13px] text-[#737373]">
-                        Select an execution to inspect it.
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </section>
+                ×
+              </button>
             </div>
-          )}
+
+            <div className="grid min-h-0 flex-1 grid-cols-[300px_minmax(0,1fr)] overflow-hidden max-[760px]:grid-cols-1 max-[760px]:grid-rows-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+              <aside className="min-h-0 overflow-y-auto overscroll-contain border-r border-[#e5e5e7] p-4 max-[760px]:border-r-0 max-[760px]:border-b">
+                {executionHistoryLoading && executionHistory.length === 0 ? (
+                  <p className="m-0 text-[13px] text-[#737373]" role="status">
+                    Loading executions…
+                  </p>
+                ) : executionHistoryError ? (
+                  <div className="grid gap-3">
+                    <p className="m-0 text-[13px] text-[#b42332]" role="alert">
+                      {executionHistoryError}
+                    </p>
+                    <button
+                      className="min-h-9 rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium"
+                      onClick={() => loadExecutionHistory(1)}
+                      type="button"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                ) : executionHistory.length === 0 ? (
+                  <p className="m-0 text-[13px] text-[#737373]">
+                    No executions recorded for this workflow.
+                  </p>
+                ) : (
+                  <div className="grid gap-2">
+                    {executionHistory.map((execution) => (
+                      <button
+                        className={`grid gap-2 rounded-lg border p-3 text-left ${
+                          selectedExecution?._id === execution._id
+                            ? "border-[#356fe0] bg-[#eef4ff]"
+                            : "border-[#e5e5e7] bg-white hover:bg-[#f4f4f5]"
+                        } focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]`}
+                        key={execution._id}
+                        onClick={() => openExecutionDetail(execution._id)}
+                        type="button"
+                      >
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-[#404040]">
+                            {executionTriggerLabel(execution.triggerType)}
+                          </span>
+                          <span
+                            className={executionStatusClasses(execution.status)}
+                          >
+                            {execution.status}
+                          </span>
+                        </span>
+                        <span className="text-xs text-[#737373]">
+                          {formatExecutionDate(execution, "startedAt")}
+                        </span>
+                      </button>
+                    ))}
+                    {executionHistoryHasNext && (
+                      <button
+                        className="cursor-pointer min-h-9 rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium text-[#404040] disabled:opacity-50"
+                        disabled={executionHistoryLoading}
+                        onClick={() =>
+                          loadExecutionHistory(executionHistoryPage + 1)
+                        }
+                        type="button"
+                      >
+                        {executionHistoryLoading ? "Loading…" : "Load more"}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </aside>
+
+              <div className="min-h-0 overflow-y-auto overscroll-contain p-5">
+                {selectedExecutionLoading ? (
+                  <p className="m-0 text-[13px] text-[#737373]" role="status">
+                    Loading execution details…
+                  </p>
+                ) : selectedExecution ? (
+                  <ExecutionDetail execution={selectedExecution} />
+                ) : (
+                  <p className="m-0 text-[13px] text-[#737373]">
+                    Select an execution to inspect it.
+                  </p>
+                )}
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
 
       <div className="grid min-h-0 flex-1 grid-cols-[220px_minmax(300px,1fr)_285px] overflow-hidden max-[950px]:grid-cols-[185px_minmax(260px,1fr)_250px] max-[760px]:grid-cols-1 max-[760px]:grid-rows-[minmax(0,0.8fr)_minmax(0,1.4fr)_minmax(0,1fr)]">
         <aside
@@ -1340,7 +1347,10 @@ function WorkflowEditor({ workflowId }) {
                   onClick={() => addNode(item.type)}
                   draggable
                   onDragStart={(event) => {
-                    event.dataTransfer.setData("application/reactflow", item.type);
+                    event.dataTransfer.setData(
+                      "application/reactflow",
+                      item.type,
+                    );
                     event.dataTransfer.effectAllowed = "move";
                   }}
                   type="button"
@@ -1363,7 +1373,10 @@ function WorkflowEditor({ workflowId }) {
                   className="grid size-8 shrink-0 cursor-grab place-items-center rounded-md text-[#737373] hover:bg-[#e5e5e7] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] active:cursor-grabbing"
                   draggable
                   onDragStart={(event) => {
-                    event.dataTransfer.setData("application/reactflow", item.type);
+                    event.dataTransfer.setData(
+                      "application/reactflow",
+                      item.type,
+                    );
                     event.dataTransfer.setData(
                       "application/workflow-palette",
                       item.type,
@@ -1525,8 +1538,12 @@ function ExecutionDetail({ execution }) {
       </div>
 
       {execution.status === "Uncertain" && (
-        <p className="m-0 rounded-lg border border-[#eadcae] bg-[#fff9e9] px-3 py-2 text-xs leading-[1.5] text-[#805f1c]" role="status">
-          Outcome uncertain. This run may have completed external actions. It has not been retried or changed by the frontend.
+        <p
+          className="m-0 rounded-lg border border-[#eadcae] bg-[#fff9e9] px-3 py-2 text-xs leading-[1.5] text-[#805f1c]"
+          role="status"
+        >
+          Outcome uncertain. This run may have completed external actions. It
+          has not been retried or changed by the frontend.
         </p>
       )}
 
@@ -1537,15 +1554,21 @@ function ExecutionDetail({ execution }) {
         </div>
         <div>
           <dt className="font-semibold">Trigger</dt>
-          <dd className="mt-1">{executionTriggerLabel(execution.triggerType)}</dd>
+          <dd className="mt-1">
+            {executionTriggerLabel(execution.triggerType)}
+          </dd>
         </div>
         <div>
           <dt className="font-semibold">Started</dt>
-          <dd className="mt-1">{formatExecutionDate(execution, "startedAt")}</dd>
+          <dd className="mt-1">
+            {formatExecutionDate(execution, "startedAt")}
+          </dd>
         </div>
         <div>
           <dt className="font-semibold">Completed</dt>
-          <dd className="mt-1">{formatExecutionDate(execution, "completedAt")}</dd>
+          <dd className="mt-1">
+            {formatExecutionDate(execution, "completedAt")}
+          </dd>
         </div>
         <div>
           <dt className="font-semibold">Duration</dt>
@@ -1565,7 +1588,9 @@ function ExecutionDetail({ execution }) {
             </div>
             <div>
               <dt className="font-semibold">Schedule timezone</dt>
-              <dd className="mt-1">{execution.scheduleTimezone || "Unavailable"}</dd>
+              <dd className="mt-1">
+                {execution.scheduleTimezone || "Unavailable"}
+              </dd>
             </div>
           </>
         )}

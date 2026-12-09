@@ -190,7 +190,7 @@ function AccountPage() {
               </p>
             </div>
             <button
-              className="min-h-10 shrink-0 rounded-lg border border-[#356fe0] bg-[#356fe0] px-[14px] text-xs font-semibold text-white hover:bg-[#285dc4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] disabled:cursor-wait disabled:opacity-60"
+              className=" min-h-10 shrink-0 rounded-lg border border-[#356fe0] bg-[#356fe0] px-[14px] text-xs font-semibold text-white hover:bg-[#285dc4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] disabled:cursor-wait disabled:opacity-60"
               onClick={openModal}
               type="button"
             >
@@ -202,7 +202,7 @@ function AccountPage() {
         <div className="flex gap-[9px] max-[560px]:grid max-[560px]:grid-cols-1">
           {isEmailVerified && (
             <button
-              className="min-h-10 rounded-lg border border-[#dce4ee] bg-white px-[14px] text-xs font-semibold text-[#52647a] hover:bg-[#f8fafd] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+              className="cursor-pointer min-h-10 rounded-lg border border-[#dce4ee] bg-white px-[14px] text-xs font-semibold text-[#52647a] hover:bg-[#f8fafd] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
               onClick={openModal}
               type="button"
             >
@@ -210,7 +210,7 @@ function AccountPage() {
             </button>
           )}
           <button
-            className="ml-auto min-h-10 rounded-lg border border-[#f0d2d5] bg-white px-[14px] text-xs font-semibold text-[#b42332] hover:bg-[#fff5f5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b42332] disabled:cursor-wait disabled:opacity-60 max-[560px]:ml-0"
+            className="cursor-pointer ml-auto min-h-10 rounded-lg border border-[#f0d2d5] bg-white px-[14px] text-xs font-semibold text-[#b42332] hover:bg-[#fff5f5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b42332] disabled:cursor-wait disabled:opacity-60 max-[560px]:ml-0"
             disabled={isLoggingOut}
             onClick={handleLogout}
             type="button"
@@ -275,7 +275,7 @@ function AccountPage() {
                   </p>
                 )}
                 <button
-                  className="min-h-10 rounded-lg border border-[#356fe0] bg-[#356fe0] px-[14px] text-xs font-semibold text-white hover:bg-[#285dc4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] disabled:cursor-wait disabled:opacity-60"
+                  className="cursor-pointer min-h-10 rounded-lg border border-[#356fe0] bg-[#356fe0] px-[14px] text-xs font-semibold text-white hover:bg-[#285dc4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] disabled:cursor-wait disabled:opacity-60"
                   disabled={isBusy}
                   type="submit"
                 >

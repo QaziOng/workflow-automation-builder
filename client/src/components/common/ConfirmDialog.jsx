@@ -72,14 +72,16 @@ export function useConfirmDialog() {
           <div className="mt-3 flex justify-end gap-2">
             <button
               autoFocus
-              className={`${buttonBase} border-[#d4d4d8] bg-white text-[#404040] hover:border-[#a1a1aa] hover:bg-[#f4f4f5]`}
+              className={`${buttonBase} cursor-pointer border-[#d4d4d8] bg-white text-[#404040] hover:border-[#a1a1aa] hover:bg-[#f4f4f5]`}
               onClick={() => finish(false)}
               type="button"
             >
               {options.cancelLabel || "Cancel"}
             </button>
             <button
-              className={`${buttonBase} ${
+              className={`${buttonBase}
+              cursor-pointer
+              ${
                 options.destructive
                   ? "border-transparent bg-[#b42332] text-white hover:bg-[#951d29]"
                   : "border-transparent bg-[#285dc4] text-white hover:bg-[#214eaa]"

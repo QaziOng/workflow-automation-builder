@@ -142,7 +142,7 @@ function NodeCard({ data, id, selected, kind, title }) {
     >
       <button
         aria-label={`Delete ${data.label || title.toLowerCase()} node`}
-        className="nodrag nopan pointer-events-none absolute -right-2 -top-2 z-10 grid size-6 place-items-center rounded-full border border-[#e5e5e7] bg-white text-[15px] leading-none text-[#b42332] opacity-0 shadow-sm transition-opacity hover:bg-[#fef2f2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b42332] group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
+        className="cursor-pointer nodrag nopan pointer-events-none absolute -right-2 -top-2 z-10 grid size-6 place-items-center rounded-full border border-[#e5e5e7] bg-white text-[15px] leading-none text-[#b42332] opacity-0 shadow-sm transition-opacity hover:bg-[#fef2f2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b42332] group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
         onClick={(event) => {
           event.stopPropagation();
           onDeleteNode(id);

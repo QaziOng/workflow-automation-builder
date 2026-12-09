@@ -16,7 +16,7 @@ import { getWorkflowTriggerStatus } from "../../utils/workflow-status.js";
 
 const buttonBase =
   "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border px-4 text-[13px] font-medium no-underline transition-colors duration-[140ms] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] disabled:cursor-wait disabled:opacity-60 motion-reduce:transition-none";
-const primaryButtonClass = `${buttonBase} border-transparent bg-[#285dc4] text-white hover:bg-[#214eaa]`;
+const primaryButtonClass = `${buttonBase} cursor-pointer border-transparent bg-[#285dc4] text-white hover:bg-[#214eaa]`;
 const secondaryButtonClass = `${buttonBase} border-[#d4d4d8] bg-white text-[#404040] hover:border-[#a1a1aa] hover:bg-[#f4f4f5]`;
 const dangerButtonClass = `${buttonBase} border-[#f0d2d5] bg-white text-[#b42332] hover:bg-[#fff5f5]`;
 const schedulesPageSize = 5;
@@ -390,7 +390,7 @@ function DashboardPage({ showAllWorkflows = false }) {
             </p>
           </div>
           <button
-            className={`${primaryButtonClass} max-[560px]:w-full`}
+            className={`${primaryButtonClass} cursor-pointer max-[560px]:w-full`}
             onClick={openCreateDialog}
             type="button"
           >
@@ -582,14 +582,14 @@ function DashboardPage({ showAllWorkflows = false }) {
                           Open
                         </Link>
                         <button
-                          className={`${secondaryButtonClass} min-h-9 px-3 text-xs`}
+                          className={`${secondaryButtonClass} cursor-pointer min-h-9 px-3 text-xs`}
                           onClick={() => openEditDialog(workflow)}
                           type="button"
                         >
                           Edit
                         </button>
                         <button
-                          className={`${dangerButtonClass} min-h-9 px-3 text-xs`}
+                          className={`${dangerButtonClass} cursor-pointer min-h-9 px-3 text-xs`}
                           disabled={deletingWorkflowId === workflow._id}
                           onClick={() => handleDeleteWorkflow(workflow)}
                           type="button"
@@ -672,7 +672,7 @@ function DashboardPage({ showAllWorkflows = false }) {
                               {visibleScheduleCount <
                                 scheduleState.schedules.length && (
                                 <button
-                                  className="min-h-9 rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium text-[#404040]"
+                                  className="cursor-pointer min-h-9 rounded-lg border border-[#d4d4d8] bg-white px-3 text-xs font-medium text-[#404040]"
                                   onClick={() =>
                                     setVisibleScheduleCounts((current) => ({
                                       ...current,
