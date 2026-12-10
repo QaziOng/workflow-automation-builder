@@ -21,6 +21,7 @@ const emailVerificationSchema = new mongoose.Schema(
         return this.purpose === "login";
       },
     },
+    authVersion: { type: Number },
     pendingEmail: {
       type: String,
       required: function requiredForEmailVerification() {

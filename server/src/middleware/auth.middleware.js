@@ -37,6 +37,14 @@ export async function requireAuth(req, res, next) {
         httpError(401, "INVALID_TOKEN", "Authentication token is invalid"),
       );
     }
+    if (
+      payload.ver !== user.authVersion &&
+      (payload.ver !== undefined || user.authVersion !== 0)
+    ) {
+      return next(
+        httpError(401, "INVALID_TOKEN", "Authentication token is invalid"),
+      );
+    }
 
     req.user = user;
     return next();

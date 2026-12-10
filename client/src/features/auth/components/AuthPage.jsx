@@ -7,8 +7,11 @@ import AuthForm from "./AuthForm.jsx";
 function AuthPage({ mode }) {
   const isRegister = mode === "register";
   const navigate = useNavigate();
-  const { login, register, initializationError } = useAuth();
+  const { login, register, initializationError, requestMagicLink } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isPasswordLogin, setIsPasswordLogin] = useState(false);
+  const [magicLinkSentTo, setMagicLinkSentTo] = useState("");
+  const [magicLinkNotFoundEmail, setMagicLinkNotFoundEmail] = useState("");
 
   async function handleSubmit(credentials) {
     setIsSubmitting(true);
@@ -19,6 +22,15 @@ function AuthPage({ mode }) {
           replace: true,
           state: { unverifiedReminder: !authenticatedUser.isEmailVerified },
         });
+      } else if (!isPasswordLogin) {
+        try {
+          await requestMagicLink(credentials.email);
+        } catch (error) {
+          if (error.code !== "USER_NOT_FOUND") throw error;
+          setMagicLinkNotFoundEmail(credentials.email);
+          return;
+        }
+        setMagicLinkSentTo(credentials.email);
       } else {
         const result = await login(credentials);
         if (result.otpRequired) {
@@ -79,16 +91,90 @@ function AuthPage({ mode }) {
             <p className="mt-[10px] text-sm leading-[1.55] text-[#68788d]">
               {isRegister
                 ? "Set up your space to start building workflows."
-                : "Enter your details to continue to your workflows."}
+                : isPasswordLogin
+                  ? "Enter your account details to continue to your workspace."
+                  : "Enter your email to continue to your workspace."}
             </p>
           </div>
 
-          <AuthForm
-            errorMessage={initializationError}
-            isLoading={isSubmitting}
-            mode={mode}
-            onSubmit={handleSubmit}
-          />
+          {magicLinkSentTo ? (
+            <div
+              className="grid gap-4 rounded-lg border border-[#e5ebf2] bg-[#f4f7fb] p-4 text-sm leading-6 text-[#34445a]"
+              role="status"
+            >
+              <p className="m-0">
+                A sign-in link has been sent to <strong>{magicLinkSentTo}</strong>.
+                It expires in 15 minutes.
+              </p>
+              <button
+                className="justify-self-start border-0 bg-transparent p-0 text-[13px] font-semibold text-[#285dc4] underline-offset-[3px] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                onClick={() => setMagicLinkSentTo("")}
+                type="button"
+              >
+                Use a different email
+              </button>
+            </div>
+          ) : magicLinkNotFoundEmail ? (
+            <div
+              className="grid gap-4 rounded-lg border border-[#e5ebf2] bg-[#f4f7fb] p-4"
+              role="status"
+            >
+              <p className="m-0 text-sm leading-6 text-[#34445a]">
+                No account exists for{" "}
+                <strong>{magicLinkNotFoundEmail}</strong>. Create an account or
+                try a different email address.
+              </p>
+              <Link
+                className="inline-flex min-h-[47px] items-center justify-center rounded-lg bg-[#356fe0] px-4 py-3 text-sm font-semibold text-white no-underline transition-colors hover:bg-[#285dc4] focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-[3px] focus-visible:outline-[rgba(53,111,224,0.35)]"
+                to="/register"
+              >
+                Create an account
+              </Link>
+              <button
+                className="justify-self-center border-0 bg-transparent p-1 text-[13px] font-semibold text-[#285dc4] underline-offset-[3px] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                onClick={() => setMagicLinkNotFoundEmail("")}
+                type="button"
+              >
+                Try another email
+              </button>
+            </div>
+          ) : (
+            <AuthForm
+              errorMessage={initializationError}
+              isLoading={isSubmitting}
+              mode={mode}
+              onSubmit={handleSubmit}
+              passwordRequired={!isRegister && isPasswordLogin}
+            />
+          )}
+
+          {!isRegister && (
+            <>
+              {!magicLinkSentTo && !magicLinkNotFoundEmail && (
+                <p className="mt-4 text-center text-[13px]">
+                  <button
+                    className="border-0 bg-transparent p-0 font-semibold text-[#285dc4] underline-offset-[3px] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                    onClick={() => setIsPasswordLogin((current) => !current)}
+                    type="button"
+                  >
+                    {isPasswordLogin
+                      ? "Sign in with a link"
+                      : "Sign in with a password"}
+                  </button>
+                </p>
+              )}
+              {isPasswordLogin && (
+                <p className="mt-4 text-right text-[13px]">
+                  <Link
+                    className="font-semibold text-[#285dc4] underline-offset-[3px] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+                    to="/forgot-password"
+                  >
+                    Forgot password?
+                  </Link>
+                </p>
+              )}
+            </>
+          )}
 
           <p className="mt-6 text-center text-[13px] text-[#68788d]">
             {isRegister

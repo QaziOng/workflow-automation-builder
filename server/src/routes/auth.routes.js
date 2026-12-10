@@ -3,11 +3,15 @@ import rateLimit from "express-rate-limit";
 
 import {
   confirmEmailVerification,
+  consumeMagicLink,
+  confirmPasswordReset,
   getCurrentUser,
   login,
   logout,
   resendLoginOtp,
   register,
+  requestPasswordReset,
+  requestMagicLink,
   requestEmailVerification,
   resendEmailVerification,
   verifyLoginOtp,
@@ -16,6 +20,10 @@ import { requireAuth } from "../middleware/auth.middleware.js";
 import { validateBody } from "../middleware/validate-body.middleware.js";
 import {
   loginSchema,
+  magicLinkConsumeSchema,
+  magicLinkRequestSchema,
+  passwordResetRequestSchema,
+  passwordResetSchema,
   registerSchema,
   resendLoginOtpSchema,
   verificationCodeSchema,
@@ -43,6 +51,10 @@ const registrationLimiter = createAuthLimiter();
 const loginLimiter = createAuthLimiter();
 const loginOtpLimiter = createAuthLimiter(30);
 const verificationLimiter = createAuthLimiter();
+const passwordResetRequestLimiter = createAuthLimiter(5);
+const passwordResetLimiter = createAuthLimiter(10);
+const magicLinkRequestLimiter = createAuthLimiter(5);
+const magicLinkConsumeLimiter = createAuthLimiter(10);
 
 router.post(
   "/register",
@@ -51,6 +63,30 @@ router.post(
   register,
 );
 router.post("/login", loginLimiter, validateBody(loginSchema), login);
+router.post(
+  "/magic-link/request",
+  magicLinkRequestLimiter,
+  validateBody(magicLinkRequestSchema),
+  requestMagicLink,
+);
+router.post(
+  "/magic-link/consume",
+  magicLinkConsumeLimiter,
+  validateBody(magicLinkConsumeSchema),
+  consumeMagicLink,
+);
+router.post(
+  "/password-reset/request",
+  passwordResetRequestLimiter,
+  validateBody(passwordResetRequestSchema),
+  requestPasswordReset,
+);
+router.post(
+  "/password-reset/confirm",
+  passwordResetLimiter,
+  validateBody(passwordResetSchema),
+  confirmPasswordReset,
+);
 router.post(
   "/verify-login-otp",
   loginOtpLimiter,

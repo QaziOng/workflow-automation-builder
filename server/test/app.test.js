@@ -13,6 +13,8 @@ import Schedule from "../src/models/schedule.model.js";
 import User from "../src/models/user.model.js";
 import Workflow from "../src/models/workflow.model.js";
 import EmailVerification from "../src/models/email-verification.model.js";
+import MagicLink from "../src/models/magic-link.model.js";
+import PasswordReset from "../src/models/password-reset.model.js";
 import ScheduledOccurrence from "../src/models/scheduled-occurrence.model.js";
 import WorkflowExecutionLock from "../src/models/workflow-execution-lock.model.js";
 import {
@@ -59,6 +61,8 @@ before(async () => {
       Schedule.init(),
       ScheduledOccurrence.init(),
       WorkflowExecutionLock.init(),
+      MagicLink.createIndexes(),
+      PasswordReset.createIndexes(),
     ]);
     await EmailVerification.createIndexes();
   } catch {
@@ -74,6 +78,8 @@ beforeEach(async () => {
     Workflow.deleteMany({}),
     Execution.deleteMany({}),
     EmailVerification.deleteMany({}),
+    MagicLink.deleteMany({}),
+    PasswordReset.deleteMany({}),
     Schedule.deleteMany({}),
     ScheduledOccurrence.deleteMany({}),
     WorkflowExecutionLock.deleteMany({}),
@@ -137,6 +143,7 @@ async function createLoginChallenge(email, otp, overrides = {}) {
   await EmailVerification.create({
     userId: user._id,
     purpose: "login",
+    authVersion: user.authVersion,
     challengeHash,
     codeHash: hashOtp(otp, context),
     expiresAt: getOtpExpiry(),
@@ -227,6 +234,15 @@ test("verified login requires its challenge OTP and cannot cross-authenticate us
     assert.equal(johnLogin.headers["set-cookie"], undefined);
     assert.notEqual(johnLogin.body.data.challengeId, firstJohnLogin.body.data.challengeId);
     assert.equal(sentEmails.length, 2);
+    assert.match(sentEmails[1].html, /src="cid:workflow-builder-mark"/);
+    assert.match(sentEmails[1].html, /align="center" width="600"/);
+    assert.match(sentEmails[1].html, /Workflow Builder/);
+    assert.equal(sentEmails[1].attachments[0].cid, "workflow-builder-mark");
+    assert.equal(sentEmails[1].attachments[0].contentType, "image/png");
+    assert.equal(
+      sentEmails[1].attachments[0].content.subarray(0, 8).toString("hex"),
+      "89504e470d0a1a0a",
+    );
 
     const invalidatedChallenge = await request(app)
       .post("/api/auth/verify-login-otp")
@@ -433,6 +449,222 @@ test("rejects an incorrect password with HTTP 401", async () => {
   );
 
   assert.equal(response.status, 401);
+});
+
+test("passwordless login sends a hashed 15-minute link that can be used once", async () => {
+  const email = "magic-login@example.com";
+  await register(email);
+  await User.updateOne({ email }, { $set: { isEmailVerified: true } });
+
+  const previousSmtpUser = process.env.SMTP_USER;
+  const previousSmtpPass = process.env.SMTP_PASS;
+  process.env.SMTP_USER = "smtp-user@example.com";
+  process.env.SMTP_PASS = "smtp-test-password";
+  const sentEmails = [];
+  const originalSendMail = transporter.sendMail;
+  transporter.sendMail = async (message) => {
+    sentEmails.push(message);
+    return { messageId: "test-message" };
+  };
+
+  try {
+    const requestLink = async () =>
+      request(app)
+        .post("/api/auth/magic-link/request")
+        .set("Origin", clientOrigin)
+        .send({ email });
+    const firstResponse = await requestLink();
+    assert.equal(firstResponse.status, 200);
+    const firstToken = new URL(
+      sentEmails[0].text.match(/https?:\/\/\S+/)[0],
+    ).searchParams.get("token");
+
+    const secondResponse = await requestLink();
+    assert.equal(secondResponse.status, 200);
+    const secondToken = new URL(
+      sentEmails[1].text.match(/https?:\/\/\S+/)[0],
+    ).searchParams.get("token");
+    const user = await User.findOne({ email });
+    const storedLink = await MagicLink.findOne({ userId: user._id });
+    const now = Date.now();
+
+    assert.equal(sentEmails.length, 2);
+    assert.match(sentEmails[1].text, /expires in 15 minutes/i);
+    assert.match(sentEmails[1].html, /Sign in to Workflow Builder/);
+    assert.equal(
+      storedLink.tokenHash,
+      createHash("sha256").update(secondToken).digest("hex"),
+    );
+    assert.notEqual(storedLink.tokenHash, secondToken);
+    assert.ok(storedLink.expiresAt.getTime() > now);
+    assert.ok(storedLink.expiresAt.getTime() <= now + 15 * 60 * 1000);
+
+    const oldLink = await request(app)
+      .post("/api/auth/magic-link/consume")
+      .set("Origin", clientOrigin)
+      .send({ token: firstToken });
+    assert.equal(oldLink.status, 410);
+
+    const agent = request.agent(app);
+    const consumed = await agent
+      .post("/api/auth/magic-link/consume")
+      .set("Origin", clientOrigin)
+      .send({ token: secondToken });
+    assert.equal(consumed.status, 200);
+    assert.equal(consumed.body.data.email, email);
+    assert.match(consumed.headers["set-cookie"][0], /HttpOnly/i);
+    assert.ok(
+      (await MagicLink.findOne({ tokenHash: storedLink.tokenHash })).consumedAt,
+    );
+    assert.equal((await agent.get("/api/auth/me")).status, 200);
+
+    const replay = await request(app)
+      .post("/api/auth/magic-link/consume")
+      .set("Origin", clientOrigin)
+      .send({ token: secondToken });
+    assert.equal(replay.status, 410);
+
+    await requestLink();
+    const expiredToken = new URL(
+      sentEmails[2].text.match(/https?:\/\/\S+/)[0],
+    ).searchParams.get("token");
+    await MagicLink.updateOne(
+      { userId: user._id },
+      { $set: { expiresAt: new Date(Date.now() - 1000) } },
+    );
+    const expired = await request(app)
+      .post("/api/auth/magic-link/consume")
+      .set("Origin", clientOrigin)
+      .send({ token: expiredToken });
+    assert.equal(expired.status, 410);
+  } finally {
+    transporter.sendMail = originalSendMail;
+    if (previousSmtpUser === undefined) delete process.env.SMTP_USER;
+    else process.env.SMTP_USER = previousSmtpUser;
+    if (previousSmtpPass === undefined) delete process.env.SMTP_PASS;
+    else process.env.SMTP_PASS = previousSmtpPass;
+  }
+});
+
+test("passwordless login reports unknown users and rejects unverified accounts", async () => {
+  await register("unverified-magic@example.com");
+  const unverifiedResponse = await request(app)
+    .post("/api/auth/magic-link/request")
+    .set("Origin", clientOrigin)
+    .send({ email: "unverified-magic@example.com" });
+  const unknownResponse = await request(app)
+    .post("/api/auth/magic-link/request")
+    .set("Origin", clientOrigin)
+    .send({ email: "unknown-magic@example.com" });
+
+  assert.equal(unverifiedResponse.status, 403);
+  assert.equal(unverifiedResponse.body.error.code, "EMAIL_NOT_VERIFIED");
+  assert.equal(unknownResponse.status, 404);
+  assert.equal(unknownResponse.body.error.code, "USER_NOT_FOUND");
+  assert.match(unknownResponse.body.error.message, /No account exists/);
+  assert.equal(await MagicLink.countDocuments(), 0);
+});
+
+test("password reset emails a hashed token and revokes existing sessions", async () => {
+  const email = "reset-password@example.com";
+  const agent = request.agent(app);
+  await agent
+    .post("/api/auth/register")
+    .set("Origin", clientOrigin)
+    .send({ name: "Reset User", email, password: testPassword });
+
+  const previousSmtpUser = process.env.SMTP_USER;
+  const previousSmtpPass = process.env.SMTP_PASS;
+  process.env.SMTP_USER = "smtp-user@example.com";
+  process.env.SMTP_PASS = "smtp-test-password";
+  const sentEmails = [];
+  const originalSendMail = transporter.sendMail;
+  transporter.sendMail = async (message) => {
+    sentEmails.push(message);
+    return { messageId: "test-message" };
+  };
+
+  try {
+    const requestResponse = await request(app)
+      .post("/api/auth/password-reset/request")
+      .set("Origin", clientOrigin)
+      .send({ email });
+
+    assert.equal(requestResponse.status, 200);
+    assert.equal(requestResponse.body.data.sent, true);
+    assert.equal(requestResponse.body.data.message, "Password reset link sent.");
+    assert.equal(sentEmails.length, 1);
+    assert.match(sentEmails[0].html, /src="cid:workflow-builder-mark"/);
+    assert.match(sentEmails[0].html, /align="center" width="600"/);
+    assert.match(sentEmails[0].html, /Reset password/);
+    assert.equal(sentEmails[0].attachments[0].cid, "workflow-builder-mark");
+    assert.equal(sentEmails[0].attachments[0].contentType, "image/png");
+    const resetUrl = new URL(sentEmails[0].text.match(/https?:\/\/\S+/)[0]);
+    const token = resetUrl.searchParams.get("token");
+    const user = await User.findOne({ email });
+    const storedReset = await PasswordReset.findOne({ userId: user._id });
+    assert.equal(
+      storedReset.tokenHash,
+      createHash("sha256").update(token).digest("hex"),
+    );
+    assert.notEqual(storedReset.tokenHash, token);
+    assert.ok(storedReset.expiresAt > new Date());
+
+    const newPassword = `New-${randomBytes(16).toString("hex")}`;
+    const resetResponse = await request(app)
+      .post("/api/auth/password-reset/confirm")
+      .set("Origin", clientOrigin)
+      .send({ token, password: newPassword });
+
+    assert.equal(resetResponse.status, 200);
+    assert.match(resetResponse.headers["set-cookie"][0], /Expires=Thu, 01 Jan 1970/i);
+    assert.ok((await PasswordReset.findOne({ tokenHash: storedReset.tokenHash })).consumedAt);
+    assert.equal((await agent.get("/api/auth/me")).status, 401);
+    assert.equal((await login(email)).status, 401);
+    assert.equal((await login(email, newPassword)).status, 200);
+
+    const reused = await request(app)
+      .post("/api/auth/password-reset/confirm")
+      .set("Origin", clientOrigin)
+      .send({ token, password: newPassword });
+    assert.equal(reused.status, 410);
+
+    await request(app)
+      .post("/api/auth/password-reset/request")
+      .set("Origin", clientOrigin)
+      .send({ email });
+    const expiredReset = await PasswordReset.findOne({ userId: user._id });
+    expiredReset.expiresAt = new Date(Date.now() - 1000);
+    await expiredReset.save();
+    const expired = await request(app)
+      .post("/api/auth/password-reset/confirm")
+      .set("Origin", clientOrigin)
+      .send({
+        token: new URL(
+          sentEmails[1].text.match(/https?:\/\/\S+/)[0],
+        ).searchParams.get("token"),
+        password: newPassword,
+      });
+    assert.equal(expired.status, 410);
+  } finally {
+    transporter.sendMail = originalSendMail;
+    if (previousSmtpUser === undefined) delete process.env.SMTP_USER;
+    else process.env.SMTP_USER = previousSmtpUser;
+    if (previousSmtpPass === undefined) delete process.env.SMTP_PASS;
+    else process.env.SMTP_PASS = previousSmtpPass;
+  }
+});
+
+test("password reset requests report when an email has no account", async () => {
+  const response = await request(app)
+    .post("/api/auth/password-reset/request")
+    .set("Origin", clientOrigin)
+    .send({ email: "unknown-reset@example.com" });
+
+  assert.equal(response.status, 404);
+  assert.equal(response.body.error.code, "USER_NOT_FOUND");
+  assert.match(response.body.error.message, /No account exists/);
+  assert.equal(await PasswordReset.countDocuments(), 0);
 });
 
 test("rejects unauthenticated access to protected routes", async () => {
