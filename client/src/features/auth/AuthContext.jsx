@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import * as authService from "../../services/authService.js";
 import AuthContext from "./auth-context.js";
@@ -53,6 +53,16 @@ export function AuthProvider({ children }) {
     return result;
   }
 
+  async function requestMagicLink(email) {
+    return authService.requestMagicLink(email);
+  }
+
+  const authenticateWithMagicLink = useCallback(async (token) => {
+    const authenticatedUser = await authService.consumeMagicLink(token);
+    setUser(authenticatedUser);
+    return authenticatedUser;
+  }, []);
+
   async function register(credentials) {
     setInitializationError("");
     const registeredUser = await authService.register(credentials);
@@ -84,6 +94,8 @@ export function AuthProvider({ children }) {
     isLoading,
     initializationError,
     login,
+    requestMagicLink,
+    authenticateWithMagicLink,
     register,
     verifyLoginOtp,
     logout,

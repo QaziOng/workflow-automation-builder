@@ -4,8 +4,15 @@ import AuthField from "./AuthField.jsx";
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function AuthForm({ mode, onSubmit, isLoading = false, errorMessage = "" }) {
+function AuthForm({
+  mode,
+  onSubmit,
+  isLoading = false,
+  errorMessage = "",
+  passwordRequired = false,
+}) {
   const isRegister = mode === "register";
+  const hasPassword = isRegister || passwordRequired;
   const [values, setValues] = useState({
     name: "",
     email: "",
@@ -37,9 +44,12 @@ function AuthForm({ mode, onSubmit, isLoading = false, errorMessage = "" }) {
       nextErrors.email = "Email must be 254 characters or fewer.";
     }
 
-    if (values.password.length < 8) {
+    if (hasPassword && values.password.length < 8) {
       nextErrors.password = "Password must be at least 8 characters.";
-    } else if (new TextEncoder().encode(values.password).length > 72) {
+    } else if (
+      hasPassword &&
+      new TextEncoder().encode(values.password).length > 72
+    ) {
       nextErrors.password = "Password must be no more than 72 bytes.";
     }
 
@@ -67,17 +77,21 @@ function AuthForm({ mode, onSubmit, isLoading = false, errorMessage = "" }) {
           email: values.email.trim(),
           password: values.password,
         }
-      : {
-          email: values.email.trim(),
-          password: values.password,
-        };
+      : hasPassword
+        ? {
+            email: values.email.trim(),
+            password: values.password,
+          }
+        : { email: values.email.trim() };
 
     try {
       await onSubmit(credentials);
     } catch (error) {
       const allowedFields = isRegister
         ? ["name", "email", "password"]
-        : ["email", "password"];
+        : hasPassword
+          ? ["email", "password"]
+          : ["email"];
       const fieldErrors = Object.fromEntries(
         (error.details || [])
           .filter(({ path }) => allowedFields.includes(path))
@@ -126,20 +140,22 @@ function AuthForm({ mode, onSubmit, isLoading = false, errorMessage = "" }) {
         value={values.email}
       />
 
-      <AuthField
-        autoComplete={isRegister ? "new-password" : "current-password"}
-        disabled={isLoading}
-        error={errors.password}
-        id="password"
-        label="Password"
-        name="password"
-        onChange={handleChange}
-        placeholder={
-          isRegister ? "At least 8 characters" : "Enter your password"
-        }
-        type="password"
-        value={values.password}
-      />
+      {hasPassword && (
+        <AuthField
+          autoComplete={isRegister ? "new-password" : "current-password"}
+          disabled={isLoading}
+          error={errors.password}
+          id="password"
+          label="Password"
+          name="password"
+          onChange={handleChange}
+          placeholder={
+            isRegister ? "At least 8 characters" : "Enter your password"
+          }
+          type="password"
+          value={values.password}
+        />
+      )}
 
       {isRegister && (
         <AuthField

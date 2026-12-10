@@ -124,9 +124,10 @@ By default, the frontend is at `http://localhost:5173` and the API is at `http:/
 ## Authentication
 
 - Registration validates and creates an unverified user, then signs them in immediately with the existing one-hour JWT in an HTTP-only `authToken` cookie.
-- Login verifies the password. Unverified users receive the JWT cookie immediately; verified users receive a fresh six-digit email code and must complete the challenge before the cookie is issued. Login codes expire after ten minutes, allow five incorrect attempts, and can be resent after sixty seconds.
+- Login defaults to an email magic link for verified accounts. Unknown emails return `404 USER_NOT_FOUND`, and unverified accounts receive `403 EMAIL_NOT_VERIFIED`. This intentionally reveals account existence, like password reset. Links expire after 15 minutes, can be used once, and requesting a replacement invalidates the previous link. Password sign-in remains available as a fallback; verified accounts using it complete a six-digit email-code challenge.
 - Passwords are hashed with bcryptjs. The cookie uses `SameSite=Lax` and is `Secure` in production.
-- Logout clears the cookie in the browser. The JWT is not otherwise revoked before expiry.
+- Forgot password reports when an email has no account and offers account creation; known accounts receive a one-hour, one-use reset link. Reset tokens are stored only as SHA-256 hashes. A successful reset revokes existing sessions, and the user is redirected back to login. This intentionally reveals whether an email is registered.
+- Logout clears the cookie in the browser. Password reset revokes existing sessions; otherwise JWTs remain valid until expiry.
 - On page load, the frontend calls the current-user endpoint to restore the session from the cookie. Unauthenticated users are redirected away from the protected dashboard and workflow editor to login.
 - Frontend API requests include credentials. The backend checks the configured client origin on state-changing requests that include an `Origin` header.
 
@@ -159,7 +160,11 @@ All paths are relative to the API base URL (`http://localhost:5000/api` by defau
 | --- | --- | --- | --- |
 | `GET` | `/health` | Check API and MongoDB availability; returns `503` if the database is unavailable. | No |
 | `POST` | `/auth/register` | Validate and create a user account. | No |
-| `POST` | `/auth/login` | Verify credentials; sign in unverified users or start OTP verification for verified users. | No |
+| `POST` | `/auth/login` | Password fallback; verified accounts receive an OTP challenge. | No |
+| `POST` | `/auth/magic-link/request` | Email a one-use sign-in link to a verified account; returns `404 USER_NOT_FOUND` for unknown emails and `403 EMAIL_NOT_VERIFIED` otherwise. | No |
+| `POST` | `/auth/magic-link/consume` | Consume a valid sign-in link and set the authentication cookie. | No |
+| `POST` | `/auth/password-reset/request` | Email a one-hour, one-use reset link for an existing account; returns `404 USER_NOT_FOUND` otherwise. | No |
+| `POST` | `/auth/password-reset/confirm` | Consume a valid reset token, update the password, and revoke existing sessions. | No |
 | `POST` | `/auth/verify-login-otp` | Verify a login challenge and then set the authentication cookie. | No |
 | `POST` | `/auth/verify-login-otp/resend` | Resend the code for the same login challenge after the cooldown. | No |
 | `POST` | `/auth/logout` | Clear the authentication cookie. | No |
@@ -337,9 +342,9 @@ The Day 4 roadmap and evidence-based verification notes are in [docs/day4-milest
 ### Implemented after Day 2
 
 - Email verification and account email-change flow with six-digit Nodemailer codes.
-- Verified-account login OTP challenges with resend, expiry, attempt limits, and purpose isolation.
+- Verified-account passwordless login through one-use 15-minute magic links; password fallback still uses OTP challenges with resend, expiry, attempt limits, and purpose isolation.
 - Account page for verification, email status, and logout.
-- Dashboard verification reminder and login OTP route.
+- Dashboard verification reminder, magic-link sign-in route, and password-login OTP route.
 - TTL and active-challenge MongoDB indexes for email/login challenges.
 
 ### Implemented in Day 3

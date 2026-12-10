@@ -14,6 +14,34 @@ export function login({ email, password }) {
   });
 }
 
+export function requestMagicLink(email) {
+  return apiRequest("/auth/magic-link/request", {
+    method: "POST",
+    body: { email },
+  });
+}
+
+export function consumeMagicLink(token) {
+  return apiRequest("/auth/magic-link/consume", {
+    method: "POST",
+    body: { token },
+  });
+}
+
+export function requestPasswordReset(email) {
+  return apiRequest("/auth/password-reset/request", {
+    method: "POST",
+    body: { email },
+  });
+}
+
+export function confirmPasswordReset(token, password) {
+  return apiRequest("/auth/password-reset/confirm", {
+    method: "POST",
+    body: { token, password },
+  });
+}
+
 export function verifyLoginOtp(challengeId, otp) {
   return apiRequest("/auth/verify-login-otp", {
     method: "POST",

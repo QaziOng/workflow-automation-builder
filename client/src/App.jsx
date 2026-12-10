@@ -7,6 +7,8 @@ import LoginPage from "./pages/auth/LoginPage.jsx";
 import NotFoundPage from "./pages/NotFoundPage.jsx";
 import RegisterPage from "./pages/auth/RegisterPage.jsx";
 import LoginOtpPage from "./pages/auth/LoginOtpPage.jsx";
+import MagicLinkPage from "./pages/auth/MagicLinkPage.jsx";
+import PasswordResetPage from "./pages/auth/PasswordResetPage.jsx";
 import ProtectedRoute from "./features/auth/components/ProtectedRoute.jsx";
 import AccountPage from "./pages/dashboard/AccountPage.jsx";
 
@@ -40,6 +42,15 @@ function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/verify-login" element={<LoginOtpPage />} />
+        <Route path="/magic-login" element={<MagicLinkPage />} />
+        <Route
+          path="/forgot-password"
+          element={<PasswordResetPage mode="request" />}
+        />
+        <Route
+          path="/reset-password"
+          element={<PasswordResetPage mode="reset" />}
+        />
         <Route element={<ProtectedRoute />}>
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route

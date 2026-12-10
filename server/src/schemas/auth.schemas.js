@@ -28,6 +28,23 @@ export const verificationEmailSchema = z
   })
   .strict();
 
+export const passwordResetRequestSchema = verificationEmailSchema;
+
+export const passwordResetSchema = z
+  .object({
+    token: z.string().regex(/^[\da-f]{64}$/i),
+    password: passwordSchema,
+  })
+  .strict();
+
+export const magicLinkRequestSchema = verificationEmailSchema;
+
+export const magicLinkConsumeSchema = z
+  .object({
+    token: z.string().regex(/^[\da-f]{64}$/i),
+  })
+  .strict();
+
 export const verificationCodeSchema = z
   .object({
     code: z.string().regex(/^\d{6}$/),

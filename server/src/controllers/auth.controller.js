@@ -1,8 +1,12 @@
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import { createHash, randomBytes } from "node:crypto";
 
 import User from "../models/user.model.js";
 import EmailVerification from "../models/email-verification.model.js";
+import MagicLink from "../models/magic-link.model.js";
+import PasswordReset from "../models/password-reset.model.js";
+import { getClientOrigin } from "../config/environment.js";
 import { httpError } from "../utils/http-error.js";
 import {
   canResend,
@@ -16,6 +20,8 @@ import {
 } from "../services/otp.service.js";
 import {
   sendLoginOtp,
+  sendMagicLoginEmail,
+  sendPasswordResetEmail,
   sendVerificationOtp,
 } from "../services/mail.service.js";
 
@@ -56,9 +62,11 @@ function toPublicUser(user) {
 }
 
 function issueAuthCookie(res, user) {
-  const token = jwt.sign({ sub: user.id }, getJwtSecret(), {
-    expiresIn: tokenLifetimeSeconds,
-  });
+  const token = jwt.sign(
+    { sub: user.id, ver: user.authVersion },
+    getJwtSecret(),
+    { expiresIn: tokenLifetimeSeconds },
+  );
   res.cookie(authCookieName, token, getCookieOptions());
 }
 
@@ -114,6 +122,7 @@ export async function login(req, res) {
       userId: user._id,
       codeHash: hashOtp(code, getLoginOtpContext(user.id, challengeHash)),
       purpose: "login",
+      authVersion: user.authVersion,
       challengeHash,
       expiresAt: getOtpExpiry(),
       lastSentAt: new Date(),
@@ -132,6 +141,195 @@ export async function login(req, res) {
 
   issueAuthCookie(res, user);
   return res.status(200).json({ data: toPublicUser(user) });
+}
+
+export async function requestPasswordReset(req, res) {
+  const { email } = req.validatedBody;
+  const user = await User.findOne({ email });
+
+  if (!user) {
+    throw httpError(
+      404,
+      "USER_NOT_FOUND",
+      "No account exists for that email address.",
+    );
+  }
+
+  const token = randomBytes(32).toString("hex");
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+  const resetUrl = new URL("/reset-password", getClientOrigin());
+  resetUrl.searchParams.set("token", token);
+  const reset = await PasswordReset.findOneAndUpdate(
+    { userId: user._id },
+    { $set: { tokenHash, expiresAt, consumedAt: null } },
+    { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
+  );
+
+  try {
+    await sendPasswordResetEmail(user.email, resetUrl.toString());
+  } catch (error) {
+    await PasswordReset.updateOne(
+      { _id: reset._id, tokenHash, consumedAt: null },
+      { $set: { consumedAt: new Date() } },
+    );
+    if (error.code === "SMTP_NOT_CONFIGURED") {
+      throw httpError(
+        503,
+        "SMTP_NOT_CONFIGURED",
+        "Email delivery is unavailable because SMTP credentials are not configured",
+      );
+    }
+    throw httpError(
+      502,
+      "EMAIL_DELIVERY_FAILED",
+      "We could not send the password reset email",
+    );
+  }
+
+  return res.status(200).json({
+    data: { sent: true, message: "Password reset link sent." },
+  });
+}
+
+export async function requestMagicLink(req, res) {
+  const { email } = req.validatedBody;
+  const user = await User.findOne({ email });
+
+  if (!user) {
+    throw httpError(
+      404,
+      "USER_NOT_FOUND",
+      "No account exists for that email address.",
+    );
+  }
+  if (!user.isEmailVerified) {
+    throw httpError(
+      403,
+      "EMAIL_NOT_VERIFIED",
+      "Verify your email address before using passwordless sign-in.",
+    );
+  }
+
+  const token = randomBytes(32).toString("hex");
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+  const loginUrl = new URL("/magic-login", getClientOrigin());
+  loginUrl.searchParams.set("token", token);
+  const magicLink = await MagicLink.findOneAndUpdate(
+    { userId: user._id },
+    {
+      $set: {
+        email: user.email,
+        tokenHash,
+        authVersion: user.authVersion,
+        expiresAt,
+        consumedAt: null,
+      },
+    },
+    { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
+  );
+
+  try {
+    await sendMagicLoginEmail(user.email, loginUrl.toString());
+  } catch (error) {
+    await MagicLink.updateOne(
+      { _id: magicLink._id, tokenHash, consumedAt: null },
+      { $set: { consumedAt: new Date() } },
+    );
+    if (error.code === "SMTP_NOT_CONFIGURED") {
+      throw httpError(
+        503,
+        "SMTP_NOT_CONFIGURED",
+        "Email delivery is unavailable because SMTP credentials are not configured",
+      );
+    }
+    throw httpError(
+      502,
+      "EMAIL_DELIVERY_FAILED",
+      "We could not send the sign-in link",
+    );
+  }
+
+  return res.status(200).json({
+    data: { sent: true, message: "Sign-in link sent." },
+  });
+}
+
+export async function consumeMagicLink(req, res) {
+  const { token } = req.validatedBody;
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const now = new Date();
+  const magicLink = await MagicLink.findOneAndUpdate(
+    { tokenHash, consumedAt: null, expiresAt: { $gt: now } },
+    { $set: { consumedAt: now } },
+    { returnDocument: "after" },
+  );
+
+  if (!magicLink) {
+    throw httpError(
+      410,
+      "MAGIC_LINK_INVALID",
+      "This sign-in link is invalid, expired, or has already been used.",
+    );
+  }
+
+  const user = await User.findOne({
+    _id: magicLink.userId,
+    email: magicLink.email,
+    isEmailVerified: true,
+    authVersion: magicLink.authVersion,
+  });
+  if (!user) {
+    throw httpError(
+      410,
+      "MAGIC_LINK_INVALID",
+      "This sign-in link is invalid, expired, or has already been used.",
+    );
+  }
+
+  issueAuthCookie(res, user);
+  return res.status(200).json({ data: toPublicUser(user) });
+}
+
+export async function confirmPasswordReset(req, res) {
+  const { token, password } = req.validatedBody;
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const now = new Date();
+  const reset = await PasswordReset.findOneAndUpdate(
+    { tokenHash, consumedAt: null, expiresAt: { $gt: now } },
+    { $set: { consumedAt: now } },
+    { returnDocument: "after" },
+  );
+
+  if (!reset) {
+    throw httpError(
+      410,
+      "RESET_TOKEN_INVALID",
+      "This password reset link is invalid or expired. Request a new one.",
+    );
+  }
+
+  const passwordHash = await bcrypt.hash(password, 12);
+  const updatedUser = await User.updateOne(
+    { _id: reset.userId },
+    { $set: { passwordHash }, $inc: { authVersion: 1 } },
+  );
+  if (!updatedUser.matchedCount) {
+    throw httpError(
+      410,
+      "RESET_TOKEN_INVALID",
+      "This password reset link is invalid or expired. Request a new one.",
+    );
+  }
+
+  await EmailVerification.deleteMany({
+    userId: reset.userId,
+    purpose: "login",
+  });
+  const { maxAge, ...clearOptions } = getCookieOptions();
+  res.clearCookie(authCookieName, clearOptions);
+  return res.status(200).json({ data: { message: "Password updated." } });
 }
 
 export async function resendLoginOtp(req, res) {
@@ -167,6 +365,12 @@ export async function resendLoginOtp(req, res) {
 
   const user = await User.findById(challenge.userId);
   if (!user?.isEmailVerified) {
+    throw httpError(410, "CHALLENGE_NOT_FOUND", "This sign-in challenge is no longer valid");
+  }
+  if (
+    challenge.authVersion !== user.authVersion &&
+    (challenge.authVersion !== undefined || user.authVersion !== 0)
+  ) {
     throw httpError(410, "CHALLENGE_NOT_FOUND", "This sign-in challenge is no longer valid");
   }
 
@@ -235,6 +439,12 @@ export async function verifyLoginOtp(req, res) {
 
   const user = await User.findById(challenge.userId);
   if (!user?.isEmailVerified) {
+    throw httpError(410, "CHALLENGE_NOT_FOUND", "This sign-in challenge is no longer valid");
+  }
+  if (
+    challenge.authVersion !== user.authVersion &&
+    (challenge.authVersion !== undefined || user.authVersion !== 0)
+  ) {
     throw httpError(410, "CHALLENGE_NOT_FOUND", "This sign-in challenge is no longer valid");
   }
 

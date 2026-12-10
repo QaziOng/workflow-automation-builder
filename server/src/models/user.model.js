@@ -21,6 +21,11 @@ const userSchema = new mongoose.Schema(
       required: true,
       select: false,
     },
+    authVersion: {
+      type: Number,
+      required: true,
+      default: 0,
+    },
     isEmailVerified: {
       type: Boolean,
       required: true,
