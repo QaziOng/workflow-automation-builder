@@ -10,8 +10,17 @@ const workflowDetailsSchema = z
 export const createWorkflowSchema = workflowDetailsSchema.extend({
   name: workflowDetailsSchema.shape.name.default("Untitled workflow"),
   description: workflowDetailsSchema.shape.description.default(""),
-});
-
+  companyId: z.string().regex(/^[\da-f]{24}$/i).optional(),
+  teamId: z.string().regex(/^[\da-f]{24}$/i).optional(),
+  assignedUserIds: z
+    .array(z.string().regex(/^[\da-f]{24}$/i))
+    .max(100)
+    .optional(),
+}).refine(
+  ({ companyId, teamId, assignedUserIds }) =>
+    Boolean(companyId) || (!teamId && !assignedUserIds?.length),
+  { message: "Team and assignees require company ownership", path: ["companyId"] },
+);
 const workflowNodeSchema = z.record(z.string(), z.unknown());
 const workflowEdgeSchema = z.record(z.string(), z.unknown());
 
@@ -20,6 +29,11 @@ export const updateWorkflowSchema = workflowDetailsSchema
   .extend({
     nodes: z.array(workflowNodeSchema).optional(),
     edges: z.array(workflowEdgeSchema).optional(),
+    teamId: z.string().regex(/^[\da-f]{24}$/i).nullable().optional(),
+    assignedUserIds: z
+      .array(z.string().regex(/^[\da-f]{24}$/i))
+      .max(100)
+      .optional(),
   })
   .refine((details) => Object.keys(details).length > 0, {
     message: "At least one workflow detail must be provided",

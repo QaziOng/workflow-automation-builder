@@ -8,6 +8,13 @@ import mongoose from "mongoose";
 import request from "supertest";
 
 import transporter from "../src/config/mail.config.js";
+import { backfillCompanyAdminCounts } from "../src/config/database.js";
+import AuditLog from "../src/models/audit-log.model.js";
+import Company from "../src/models/company.model.js";
+import CompanyApplication from "../src/models/company-application.model.js";
+import CompanyInvitation from "../src/models/company-invitation.model.js";
+import CompanyMembership from "../src/models/company-membership.model.js";
+import CompanyTeam from "../src/models/company-team.model.js";
 import Execution from "../src/models/execution.model.js";
 import Schedule from "../src/models/schedule.model.js";
 import User from "../src/models/user.model.js";
@@ -17,6 +24,7 @@ import MagicLink from "../src/models/magic-link.model.js";
 import PasswordReset from "../src/models/password-reset.model.js";
 import ScheduledOccurrence from "../src/models/scheduled-occurrence.model.js";
 import WorkflowExecutionLock from "../src/models/workflow-execution-lock.model.js";
+import { promoteSuperAdmin } from "../src/services/super-admin.service.js";
 import {
   generateChallengeReference,
   getOtpExpiry,
@@ -55,7 +63,13 @@ before(async () => {
   try {
     await mongoose.connect(testMongoUri, { serverSelectionTimeoutMS: 3000 });
     await Promise.all([
+      AuditLog.init(),
       User.init(),
+      Company.init(),
+      CompanyApplication.init(),
+      CompanyInvitation.init(),
+      CompanyMembership.init(),
+      CompanyTeam.init(),
       Workflow.init(),
       Execution.init(),
       Schedule.init(),
@@ -74,7 +88,13 @@ before(async () => {
 
 beforeEach(async () => {
   await Promise.all([
+    AuditLog.deleteMany({}),
     User.deleteMany({}),
+    Company.deleteMany({}),
+    CompanyApplication.deleteMany({}),
+    CompanyInvitation.deleteMany({}),
+    CompanyMembership.deleteMany({}),
+    CompanyTeam.deleteMany({}),
     Workflow.deleteMany({}),
     Execution.deleteMany({}),
     EmailVerification.deleteMany({}),
@@ -87,6 +107,7 @@ beforeEach(async () => {
 });
 
 after(async () => {
+  await stopScheduler();
   if (mongoose.connection.readyState !== 0) {
     await mongoose.disconnect();
   }
@@ -115,6 +136,20 @@ async function authenticatedAgent(email) {
     .set("Origin", clientOrigin)
     .send({ email, password: testPassword });
   assert.equal(response.status, 200);
+  return agent;
+}
+
+async function superAdminAgent(email) {
+  const agent = request.agent(app);
+  const response = await agent
+    .post("/api/auth/register")
+    .set("Origin", clientOrigin)
+    .send({ name: "Super Admin", email, password: testPassword });
+  assert.equal(response.status, 201);
+  await User.updateOne(
+    { email },
+    { $set: { role: "super_admin", isEmailVerified: true } },
+  );
   return agent;
 }
 
@@ -167,6 +202,7 @@ test("registers a user without returning or selecting the password hash", async 
 
   assert.equal(response.status, 201);
   assert.equal(response.body.data.email, "user@example.com");
+  assert.equal(response.body.data.role, "user");
   assert.equal(response.body.data.isEmailVerified, false);
   assert.equal(Object.hasOwn(response.body.data, "passwordHash"), false);
   assert.match(response.headers["set-cookie"][0], /HttpOnly/i);
@@ -179,6 +215,1105 @@ test("registers a user without returning or selecting the password hash", async 
   );
   assert.ok(storedUser.passwordHash);
   assert.equal(Object.hasOwn(storedUser.toJSON(), "passwordHash"), false);
+});
+
+test("promotes only verified accounts and invalidates their existing sessions", async () => {
+  const agent = request.agent(app);
+  await agent
+    .post("/api/auth/register")
+    .set("Origin", clientOrigin)
+    .send({
+      name: "Promotion User",
+      email: "promote@example.com",
+      password: testPassword,
+    });
+  await User.updateOne(
+    { email: "promote@example.com" },
+    { $set: { isEmailVerified: true } },
+  );
+
+  const promoted = await promoteSuperAdmin(" PROMOTE@EXAMPLE.COM ");
+  const user = await User.findOne({ email: "promote@example.com" });
+
+  assert.equal(promoted, true);
+  assert.equal(user.role, "super_admin");
+  assert.equal(user.authVersion, 1);
+  assert.equal((await agent.get("/api/admin/me")).status, 401);
+  assert.equal(await promoteSuperAdmin("promote@example.com"), false);
+  assert.equal(
+    (await User.findOne({ email: "promote@example.com" })).authVersion,
+    1,
+  );
+});
+
+test("rejects promoting missing or unverified accounts", async () => {
+  await assert.rejects(
+    promoteSuperAdmin("missing@example.com"),
+    /No account exists/,
+  );
+
+  await register("unverified-promotion@example.com");
+  await assert.rejects(
+    promoteSuperAdmin("unverified-promotion@example.com"),
+    /email must be verified/,
+  );
+  const user = await User.findOne({ email: "unverified-promotion@example.com" });
+  assert.equal(user.role, "user");
+  assert.equal(user.authVersion, 0);
+});
+
+test("Super Admin API requires authentication and rejects regular users", async () => {
+  const unauthenticated = await request(app).get("/api/admin/me");
+  assert.equal(unauthenticated.status, 401);
+  assert.equal((await request(app).get("/api/admin/audit-log")).status, 401);
+
+  const regularUser = await authenticatedAgent("regular-admin-api@example.com");
+  const forbidden = await regularUser.get("/api/admin/me");
+  assert.equal(forbidden.status, 403);
+  assert.equal(forbidden.body.error.code, "FORBIDDEN");
+  assert.equal((await regularUser.get("/api/admin/audit-log")).status, 403);
+  assert.equal((await regularUser.get("/api/admin/users")).status, 403);
+});
+
+test("Super Admin API returns only the authenticated admin's public identity", async () => {
+  const admin = request.agent(app);
+  const registration = await admin
+    .post("/api/auth/register")
+    .set("Origin", clientOrigin)
+    .send({
+      name: "Admin User",
+      email: "admin-api@example.com",
+      password: testPassword,
+    });
+  assert.equal(registration.status, 201);
+
+  await User.updateOne(
+    { email: "admin-api@example.com" },
+    { $set: { role: "super_admin", isEmailVerified: true } },
+  );
+
+  const response = await admin.get("/api/admin/me");
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.data, {
+    id: (await User.findOne({ email: "admin-api@example.com" })).id,
+    name: "Admin User",
+    email: "admin-api@example.com",
+    role: "super_admin",
+  });
+  const adminUser = await User.findOne({ email: "admin-api@example.com" });
+  await AuditLog.create({
+    actorUserId: adminUser._id,
+    action: "company.application.approved",
+    targetType: "company_application",
+    targetId: new mongoose.Types.ObjectId(),
+    result: "success",
+    reason: "Approved for onboarding",
+  });
+  const auditResponse = await admin.get("/api/admin/audit-log");
+  assert.equal(auditResponse.status, 200);
+  assert.equal(auditResponse.body.data.length, 1);
+  assert.equal(auditResponse.body.data[0].actor.email, "admin-api@example.com");
+  assert.equal(auditResponse.body.data[0].reason, "Approved for onboarding");
+  assert.equal(
+    Object.hasOwn(auditResponse.body.data[0], "invitationTokenHash"),
+    false,
+  );
+});
+
+test("Super Admin directories search and paginate safe user and company data", async () => {
+  const admin = await superAdminAgent("root-admin@example.com");
+  const firstEmail = "directory-alpha@example.com";
+  const secondEmail = "directory-beta@example.com";
+  await authenticatedAgent(firstEmail);
+  await authenticatedAgent(secondEmail);
+  await authenticatedAgent("legacy-user@example.com");
+  const firstUser = await User.findOne({ email: firstEmail });
+  const secondUser = await User.findOne({ email: secondEmail });
+  const legacyUser = await User.findOne({ email: "legacy-user@example.com" });
+  await User.collection.updateOne(
+    { _id: legacyUser._id },
+    { $unset: { role: "" } },
+  );
+  const application = await CompanyApplication.create({
+    companyName: "Directory Company",
+    contactName: "Directory Contact",
+    email: firstEmail,
+    activeEmail: firstEmail,
+  });
+  const company = await Company.create({
+    applicationId: application._id,
+    name: application.companyName,
+    companyAdminCount: 1,
+  });
+  const team = await CompanyTeam.create({
+    companyId: company._id,
+    name: "Directory Team",
+  });
+  await CompanyMembership.create([
+    {
+      companyId: company._id,
+      userId: firstUser._id,
+      role: "company_admin",
+    },
+    {
+      companyId: company._id,
+      userId: secondUser._id,
+      role: "worker",
+      teamId: team._id,
+    },
+  ]);
+  await Workflow.create({
+    ownerId: firstUser._id,
+    companyId: company._id,
+    name: "Directory workflow",
+  });
+
+  const userPage = await admin.get(
+    "/api/admin/users?search=directory&limit=1&page=1",
+  );
+  assert.equal(userPage.status, 200);
+  assert.equal(userPage.body.data.pagination.total, 2);
+  assert.equal(userPage.body.data.pagination.totalPages, 2);
+  assert.equal(userPage.body.data.users.length, 1);
+  assert.equal(Object.hasOwn(userPage.body.data.users[0], "passwordHash"), false);
+  assert.equal(Object.hasOwn(userPage.body.data.users[0], "authVersion"), false);
+
+  const alpha = await admin.get(
+    "/api/admin/users?search=directory-alpha@example.com",
+  );
+  assert.equal(alpha.status, 200);
+  assert.equal(alpha.body.data.users[0].companies[0].company.name, "Directory Company");
+  assert.equal(alpha.body.data.users[0].companies[0].role, "company_admin");
+  const legacy = await admin.get("/api/admin/users?search=legacy-user");
+  assert.equal(legacy.status, 200);
+  assert.equal(legacy.body.data.users[0].role, "user");
+  const escapedSearch = await admin.get("/api/admin/users?search=.*");
+  assert.equal(escapedSearch.status, 200);
+  assert.equal(escapedSearch.body.data.pagination.total, 0);
+  const invalidPage = await admin.get("/api/admin/users?page=0");
+  assert.equal(invalidPage.status, 400);
+
+  const companyPage = await admin.get(
+    "/api/admin/companies?search=Directory%20Company&status=active",
+  );
+  assert.equal(companyPage.status, 200);
+  assert.equal(companyPage.body.data.companies.length, 1);
+  assert.equal(companyPage.body.data.companies[0].counts.members, 2);
+  assert.equal(companyPage.body.data.companies[0].counts.admins, 1);
+
+  const detail = await admin.get(`/api/admin/companies/${company.id}`);
+  assert.equal(detail.status, 200);
+  assert.equal(detail.body.data.company.application.email, firstEmail);
+  assert.equal(detail.body.data.company.counts.workers, 1);
+  assert.equal(detail.body.data.company.counts.workflows, 1);
+  assert.equal(detail.body.data.company.teams[0].memberCount, 1);
+  assert.equal((await admin.get("/api/admin/companies/not-an-id")).status, 404);
+
+  const memberPage = await admin.get(
+    `/api/admin/companies/${company.id}/members?limit=1&page=2`,
+  );
+  assert.equal(memberPage.status, 200);
+  assert.equal(memberPage.body.data.pagination.total, 2);
+  assert.equal(memberPage.body.data.members.length, 1);
+  assert.equal(
+    Object.hasOwn(memberPage.body.data.members[0].user, "passwordHash"),
+    false,
+  );
+  assert.equal(
+    Object.hasOwn(memberPage.body.data.members[0].user, "authVersion"),
+    false,
+  );
+});
+
+test("Super Admin API rejects an unverified account", async () => {
+  await register("unverified-admin@example.com");
+  await User.updateOne(
+    { email: "unverified-admin@example.com" },
+    { $set: { role: "super_admin" } },
+  );
+
+  const admin = request.agent(app);
+  const loginResponse = await admin
+    .post("/api/auth/login")
+    .set("Origin", clientOrigin)
+    .send({ email: "unverified-admin@example.com", password: testPassword });
+  assert.equal(loginResponse.status, 200);
+
+  const response = await admin.get("/api/admin/me");
+  assert.equal(response.status, 403);
+});
+
+test("company applications normalize details and prevent duplicate active requests", async () => {
+  const response = await request(app)
+    .post("/api/company/applications")
+    .set("Origin", clientOrigin)
+    .send({
+      companyName: "  Example Company  ",
+      contactName: "  Company Contact  ",
+      email: "  Contact@Example.com ",
+    });
+
+  assert.equal(response.status, 201);
+  assert.match(response.body.data.message, /submitted for review/);
+  const application = await CompanyApplication.findOne({
+    email: "contact@example.com",
+  }).select("+activeEmail");
+  assert.equal(application.companyName, "Example Company");
+  assert.equal(application.contactName, "Company Contact");
+  assert.equal(application.status, "pending");
+  assert.equal(application.activeEmail, "contact@example.com");
+
+  const duplicate = await request(app)
+    .post("/api/company/applications")
+    .set("Origin", clientOrigin)
+    .send({
+      companyName: "Another Company",
+      contactName: "Other Contact",
+      email: "contact@example.com",
+    });
+  assert.equal(duplicate.status, 409);
+});
+
+test("legacy companies backfill their current Company Admin count", async () => {
+  const companyWithAdmins = await Company.create({
+    applicationId: new mongoose.Types.ObjectId(),
+    name: "Legacy Company",
+  });
+  const companyWithoutAdmins = await Company.create({
+    applicationId: new mongoose.Types.ObjectId(),
+    name: "Legacy Empty Company",
+  });
+  await CompanyMembership.create([
+    {
+      companyId: companyWithAdmins._id,
+      userId: new mongoose.Types.ObjectId(),
+      role: "company_admin",
+    },
+    {
+      companyId: companyWithAdmins._id,
+      userId: new mongoose.Types.ObjectId(),
+      role: "company_admin",
+    },
+  ]);
+  await Company.updateMany(
+    { _id: { $in: [companyWithAdmins._id, companyWithoutAdmins._id] } },
+    { $unset: { companyAdminCount: "" } },
+  );
+
+  await backfillCompanyAdminCounts();
+
+  assert.equal(
+    (await Company.findById(companyWithAdmins._id)).companyAdminCount,
+    2,
+  );
+  assert.equal(
+    (await Company.findById(companyWithoutAdmins._id)).companyAdminCount,
+    0,
+  );
+});
+
+test("Super Admin reviews applications and approval invitation creates a company admin", async () => {
+  const admin = await superAdminAgent("company-review-admin@example.com");
+  const submission = await request(app)
+    .post("/api/company/applications")
+    .set("Origin", clientOrigin)
+    .send({
+      companyName: "Northwind",
+      contactName: "Alex Admin",
+      email: "alex@northwind.example",
+    });
+  const application = await CompanyApplication.findOne({
+    email: "alex@northwind.example",
+  });
+
+  const originalSendMail = transporter.sendMail;
+  const originalSmtpUser = process.env.SMTP_USER;
+  const originalSmtpPass = process.env.SMTP_PASS;
+  const sentEmails = [];
+  process.env.SMTP_USER = "test@example.com";
+  process.env.SMTP_PASS = "test-password";
+  transporter.sendMail = async (message) => {
+    sentEmails.push(message);
+    return { messageId: "company-invitation-test" };
+  };
+
+  try {
+    const list = await admin.get("/api/admin/company-applications");
+    assert.equal(list.status, 200);
+    assert.equal(list.body.data[0].email, "alex@northwind.example");
+    assert.equal(Object.hasOwn(list.body.data[0], "invitationTokenHash"), false);
+
+    const approved = await admin
+      .post(`/api/admin/company-applications/${application.id}/approve`)
+      .set("Origin", clientOrigin);
+    assert.equal(approved.status, 200);
+    assert.equal(approved.body.data.status, "approved");
+    assert.equal(
+      await AuditLog.countDocuments({
+        action: "company.application.approved",
+        targetId: application._id,
+      }),
+      1,
+    );
+    assert.equal(sentEmails.length, 1);
+    assert.match(sentEmails[0].text, /expires in 7 days/);
+
+    const token = sentEmails[0].text.match(/token=([\da-f]{64})/i)?.[1];
+    assert.ok(token);
+    const storedApplication = await CompanyApplication.findById(application._id)
+      .select("+invitationTokenHash");
+    assert.notEqual(storedApplication.invitationTokenHash, token);
+    assert.ok(storedApplication.invitationSentAt);
+
+    const accepted = await request(app)
+      .post("/api/company/invitations/accept")
+      .set("Origin", clientOrigin)
+      .send({ token, name: "Alex Admin", password: testPassword });
+    assert.equal(accepted.status, 200);
+    assert.equal(accepted.body.data.user.email, "alex@northwind.example");
+    assert.equal(accepted.body.data.company.name, "Northwind");
+    assert.equal(accepted.body.data.user.isEmailVerified, true);
+    assert.match(accepted.headers["set-cookie"][0], /HttpOnly/i);
+
+    const company = await Company.findOne({ applicationId: application._id });
+    const user = await User.findOne({ email: "alex@northwind.example" });
+    const membership = await CompanyMembership.findOne({
+      companyId: company._id,
+      userId: user._id,
+    });
+    assert.equal(company.status, "active");
+    assert.equal(membership.role, "company_admin");
+    assert.equal(company.companyAdminCount, 1);
+    assert.equal(
+      (await CompanyApplication.findById(application._id)).status,
+      "claimed",
+    );
+
+    const replay = await request(app)
+      .post("/api/company/invitations/accept")
+      .set("Origin", clientOrigin)
+      .send({ token, name: "Alex Admin", password: testPassword });
+    assert.equal(replay.status, 404);
+  } finally {
+    transporter.sendMail = originalSendMail;
+    if (originalSmtpUser === undefined) delete process.env.SMTP_USER;
+    else process.env.SMTP_USER = originalSmtpUser;
+    if (originalSmtpPass === undefined) delete process.env.SMTP_PASS;
+    else process.env.SMTP_PASS = originalSmtpPass;
+  }
+});
+
+test("Company Admins manage team invitations without exposing other companies or personal workflows", async () => {
+  const ownerEmail = "company-owner@example.com";
+  const owner = request.agent(app);
+  const ownerRegistration = await owner
+    .post("/api/auth/register")
+    .set("Origin", clientOrigin)
+    .send({ name: "Company Owner", email: ownerEmail, password: testPassword });
+  assert.equal(ownerRegistration.status, 201);
+  await User.updateOne({ email: ownerEmail }, { $set: { isEmailVerified: true } });
+  const application = await CompanyApplication.create({
+    companyName: "Northwind",
+    contactName: "Company Owner",
+    email: ownerEmail,
+    activeEmail: ownerEmail,
+  });
+  const company = await Company.create({
+    applicationId: application._id,
+    name: application.companyName,
+    companyAdminCount: 1,
+  });
+  const ownerUser = await User.findOne({ email: ownerEmail });
+  await CompanyMembership.create({
+    companyId: company._id,
+    userId: ownerUser._id,
+    role: "company_admin",
+  });
+
+  const createdTeam = await owner
+    .post(`/api/company/${company.id}/teams`)
+    .set("Origin", clientOrigin)
+    .send({ name: "Operations" });
+  assert.equal(createdTeam.status, 201);
+
+  const workerEmail = "team-worker@example.com";
+  const worker = await authenticatedAgent(workerEmail);
+  const personalWorkflow = await worker
+    .post("/api/workflows")
+    .set("Origin", clientOrigin)
+    .send({});
+  assert.equal(personalWorkflow.status, 201);
+
+  const originalSendMail = transporter.sendMail;
+  const originalSmtpUser = process.env.SMTP_USER;
+  const originalSmtpPass = process.env.SMTP_PASS;
+  const sentEmails = [];
+  process.env.SMTP_USER = "test@example.com";
+  process.env.SMTP_PASS = "test-password";
+  transporter.sendMail = async (message) => {
+    sentEmails.push(message);
+    return { messageId: "company-member-invitation-test" };
+  };
+
+  try {
+    const sent = await owner
+      .post(`/api/company/${company.id}/invitations`)
+      .set("Origin", clientOrigin)
+      .send({
+        email: workerEmail,
+        role: "worker",
+        teamId: createdTeam.body.data.id,
+      });
+    assert.equal(sent.status, 201);
+    assert.equal(sent.body.data.role, "worker");
+    const token = sentEmails[0].text.match(/token=([\da-f]{64})/i)?.[1];
+    assert.ok(token);
+    const storedInvitation = await CompanyInvitation.findOne({
+      companyId: company._id,
+      email: workerEmail,
+    }).select("+tokenHash");
+    assert.notEqual(storedInvitation.tokenHash, token);
+
+    const accepted = await worker
+      .post("/api/company/invitations/members/accept")
+      .set("Origin", clientOrigin)
+      .send({ token });
+    assert.equal(accepted.status, 200);
+    assert.equal(accepted.body.data.role, "worker");
+    assert.equal(accepted.body.data.user.isEmailVerified, true);
+
+    const teamLeadEmail = "team-lead@example.com";
+    const teamLeadInvitation = await owner
+      .post(`/api/company/${company.id}/invitations`)
+      .set("Origin", clientOrigin)
+      .send({
+        email: teamLeadEmail,
+        role: "team_lead",
+        teamId: createdTeam.body.data.id,
+      });
+    assert.equal(teamLeadInvitation.status, 201);
+    const teamLeadToken = sentEmails[1].text.match(/token=([\da-f]{64})/i)?.[1];
+    assert.ok(teamLeadToken);
+    const teamLead = request.agent(app);
+    const teamLeadAccepted = await teamLead
+      .post("/api/company/invitations/members/accept")
+      .set("Origin", clientOrigin)
+      .send({
+        token: teamLeadToken,
+        name: "Team Lead",
+        password: testPassword,
+      });
+    assert.equal(teamLeadAccepted.status, 200);
+    assert.equal(teamLeadAccepted.body.data.role, "team_lead");
+
+    const secondAdminEmail = "second-company-admin@example.com";
+    const secondAdminInvitation = await owner
+      .post(`/api/company/${company.id}/invitations`)
+      .set("Origin", clientOrigin)
+      .send({ email: secondAdminEmail, role: "company_admin" });
+    assert.equal(secondAdminInvitation.status, 201);
+    const secondAdminToken = sentEmails[2].text.match(/token=([\da-f]{64})/i)?.[1];
+    assert.ok(secondAdminToken);
+    const secondAdmin = request.agent(app);
+    const secondAdminAccepted = await secondAdmin
+      .post("/api/company/invitations/members/accept")
+      .set("Origin", clientOrigin)
+      .send({
+        token: secondAdminToken,
+        name: "Second Company Admin",
+        password: testPassword,
+      });
+    assert.equal(secondAdminAccepted.status, 200);
+    assert.equal(secondAdminAccepted.body.data.role, "company_admin");
+    assert.equal(
+      (await Company.findById(company._id)).companyAdminCount,
+      2,
+    );
+
+    const companyWorkflowResponse = await owner
+      .post("/api/workflows")
+      .set("Origin", clientOrigin)
+      .send({
+        companyId: company.id,
+        teamId: createdTeam.body.data.id,
+        name: "Team workflow",
+        description: "",
+      });
+    assert.equal(companyWorkflowResponse.status, 201);
+    const companyWorkflow = companyWorkflowResponse.body.data;
+    assert.equal(companyWorkflow.permissions.canManage, true);
+    assert.equal(Object.hasOwn(companyWorkflow, "webhookTokenHash"), false);
+    const configuredWorkflow = await owner
+      .patch(`/api/workflows/${companyWorkflow._id}`)
+      .set("Origin", clientOrigin)
+      .send({
+        nodes: [
+          {
+            id: "trigger",
+            type: "trigger",
+            data: {
+              label: "Manual",
+              config: { triggerType: "manual" },
+            },
+          },
+        ],
+        edges: [],
+      });
+    assert.equal(configuredWorkflow.status, 200);
+
+    const workerWorkflows = await worker.get(
+      `/api/workflows?companyId=${company.id}`,
+    );
+    assert.equal(workerWorkflows.status, 200);
+    assert.equal(workerWorkflows.body.data.length, 1);
+    assert.equal(workerWorkflows.body.data[0].permissions.canManage, false);
+
+    const workerWorkflow = await worker.get(
+      `/api/workflows/${companyWorkflow._id}`,
+    );
+    assert.equal(workerWorkflow.status, 200);
+    const workerUpdate = await worker
+      .patch(`/api/workflows/${companyWorkflow._id}`)
+      .set("Origin", clientOrigin)
+      .send({ description: "Not allowed" });
+    assert.equal(workerUpdate.status, 404);
+
+    const teamLeadUpdate = await teamLead
+      .patch(`/api/workflows/${companyWorkflow._id}`)
+      .set("Origin", clientOrigin)
+      .send({ description: "Managed by team lead" });
+    assert.equal(teamLeadUpdate.status, 200);
+    assert.equal(teamLeadUpdate.body.data.description, "Managed by team lead");
+
+    const manualRun = await worker
+      .post(`/api/workflows/${companyWorkflow._id}/execute`)
+      .set("Origin", clientOrigin)
+      .send({});
+    assert.equal(manualRun.status, 200);
+    const executionDetail = await worker.get(
+      `/api/executions/${manualRun.body.data.executionId}`,
+    );
+    assert.equal(executionDetail.status, 200);
+    assert.equal(executionDetail.body.data.companyId, company.id);
+
+    const teamLeadWorkspace = await teamLead.get(
+      `/api/company/${company.id}/workspace`,
+    );
+    assert.equal(teamLeadWorkspace.status, 200);
+    assert.equal(teamLeadWorkspace.body.data.members.length, 2);
+
+    const workspace = await worker.get(
+      `/api/company/${company.id}/workspace`,
+    );
+    assert.equal(workspace.status, 200);
+    assert.equal(workspace.body.data.members.length, 1);
+    assert.equal(workspace.body.data.members[0].email, workerEmail);
+    assert.equal(workspace.body.data.teams.length, 1);
+
+    const forbiddenTeam = await worker
+      .post(`/api/company/${company.id}/teams`)
+      .set("Origin", clientOrigin)
+      .send({ name: "Unauthorized" });
+    assert.equal(forbiddenTeam.status, 403);
+
+    const otherApplication = await CompanyApplication.create({
+      companyName: "Contoso",
+      contactName: "Other Owner",
+      email: "other-owner@example.com",
+      activeEmail: "other-owner@example.com",
+    });
+    const otherCompany = await Company.create({
+      applicationId: otherApplication._id,
+      name: otherApplication.companyName,
+    });
+    const foreignWorkspace = await worker.get(
+      `/api/company/${otherCompany.id}/workspace`,
+    );
+    assert.equal(foreignWorkspace.status, 403);
+    const unauthorizedCompanyList = await worker.get(
+      `/api/workflows?companyId=${otherCompany.id}`,
+    );
+    assert.equal(unauthorizedCompanyList.status, 200);
+    assert.equal(unauthorizedCompanyList.body.data.length, 0);
+
+    const adminWorkspace = await owner.get(
+      `/api/company/${company.id}/workspace`,
+    );
+    assert.equal(adminWorkspace.status, 200);
+    assert.equal(adminWorkspace.body.data.members.length, 4);
+
+    const preservedWorkflow = await worker.get("/api/workflows");
+    assert.equal(preservedWorkflow.status, 200);
+    assert.equal(preservedWorkflow.body.data.length, 2);
+    assert.ok(
+      preservedWorkflow.body.data.some(
+        (workflow) => workflow._id === personalWorkflow.body.data._id,
+      ),
+    );
+
+    const replay = await worker
+      .post("/api/company/invitations/members/accept")
+      .set("Origin", clientOrigin)
+      .send({ token });
+    assert.equal(replay.status, 404);
+  } finally {
+    transporter.sendMail = originalSendMail;
+    if (originalSmtpUser === undefined) delete process.env.SMTP_USER;
+    else process.env.SMTP_USER = originalSmtpUser;
+    if (originalSmtpPass === undefined) delete process.env.SMTP_PASS;
+    else process.env.SMTP_PASS = originalSmtpPass;
+  }
+});
+
+test("Super Admin suspension blocks new company executions and pauses schedules", async () => {
+  const ownerEmail = "suspension-owner@example.com";
+  const owner = await authenticatedAgent(ownerEmail);
+  await User.updateOne({ email: ownerEmail }, { $set: { isEmailVerified: true } });
+  const ownerUser = await User.findOne({ email: ownerEmail });
+  const application = await CompanyApplication.create({
+    companyName: "Suspension Test",
+    contactName: "Owner",
+    email: ownerEmail,
+    activeEmail: ownerEmail,
+  });
+  const company = await Company.create({
+    applicationId: application._id,
+    name: application.companyName,
+    companyAdminCount: 1,
+  });
+  await CompanyMembership.create({
+    companyId: company._id,
+    userId: ownerUser._id,
+    role: "company_admin",
+  });
+  const credential = randomBytes(32).toString("base64url");
+  const workflow = await Workflow.create({
+    ownerId: ownerUser._id,
+    companyId: company._id,
+    name: "Suspended webhook",
+    active: true,
+    webhookTokenHash: createHash("sha256").update(credential).digest("hex"),
+    nodes: [
+      {
+        id: "trigger",
+        type: "trigger",
+        data: { label: "Webhook", config: { triggerType: "webhook" } },
+      },
+    ],
+    edges: [],
+  });
+  const schedule = await Schedule.create({
+    ownerId: ownerUser._id,
+    companyId: company._id,
+    workflowId: workflow._id,
+    type: "interval",
+    intervalMinutes: 15,
+    timezone: "UTC",
+    nextRunAt: new Date(Date.now() - 60_000),
+    active: true,
+    status: "active",
+  });
+  const admin = await superAdminAgent("suspension-super-admin@example.com");
+
+  const before = await request(app)
+    .post(`/api/webhooks/${workflow.id}`)
+    .set("Authorization", `Bearer ${credential}`)
+    .set("Content-Type", "application/json")
+    .send({});
+  assert.equal(before.status, 200);
+
+  const suspended = await admin
+    .patch(`/api/admin/companies/${company.id}/status`)
+    .set("Origin", clientOrigin)
+    .send({ status: "suspended" });
+  assert.equal(suspended.status, 200);
+  assert.equal(suspended.body.data.status, "suspended");
+  const suspensionEvent = await AuditLog.findOne({
+    action: "company.status.changed",
+    targetId: company._id,
+  });
+  assert.equal(suspensionEvent.details.previousStatus, "active");
+  assert.equal(suspensionEvent.details.status, "suspended");
+  assert.equal((await Schedule.findById(schedule._id)).status, "paused");
+
+  const blockedWebhook = await request(app)
+    .post(`/api/webhooks/${workflow.id}`)
+    .set("Authorization", `Bearer ${credential}`)
+    .set("Content-Type", "application/json")
+    .send({});
+  assert.equal(blockedWebhook.status, 404);
+  const blockedManualRun = await owner
+    .post(`/api/workflows/${workflow.id}/execute`)
+    .set("Origin", clientOrigin)
+    .send({});
+  assert.equal(blockedManualRun.status, 409);
+
+  await Schedule.updateOne(
+    { _id: schedule._id },
+    {
+      $set: {
+        status: "active",
+        active: true,
+        nextRunAt: new Date(Date.now() - 60_000),
+      },
+    },
+  );
+  const executionCount = await Execution.countDocuments({
+    companyId: company._id,
+  });
+  await processDueSchedules(new Date());
+  assert.equal((await Schedule.findById(schedule._id)).status, "paused");
+  assert.equal(
+    await Execution.countDocuments({ companyId: company._id }),
+    executionCount,
+  );
+
+  const reactivated = await admin
+    .patch(`/api/admin/companies/${company.id}/status`)
+    .set("Origin", clientOrigin)
+    .send({ status: "active" });
+  assert.equal(reactivated.status, 200);
+  assert.equal((await Schedule.findById(schedule._id)).status, "paused");
+});
+
+test("Company Admin membership changes are scoped, audited, and revoke removed access", async () => {
+  const adminEmail = "membership-admin@example.com";
+  const workerEmail = "membership-worker@example.com";
+  const admin = await authenticatedAgent(adminEmail);
+  const worker = await authenticatedAgent(workerEmail);
+  const adminUser = await User.findOne({ email: adminEmail });
+  const workerUser = await User.findOne({ email: workerEmail });
+  const application = await CompanyApplication.create({
+    companyName: "Membership Test",
+    contactName: "Admin",
+    email: adminEmail,
+    activeEmail: adminEmail,
+  });
+  const company = await Company.create({
+    applicationId: application._id,
+    name: application.companyName,
+    companyAdminCount: 1,
+  });
+  const team = await CompanyTeam.create({
+    companyId: company._id,
+    name: "Operations",
+  });
+  const adminMembership = await CompanyMembership.create({
+    companyId: company._id,
+    userId: adminUser._id,
+    role: "company_admin",
+  });
+  const workerMembership = await CompanyMembership.create({
+    companyId: company._id,
+    userId: workerUser._id,
+    role: "worker",
+    teamId: team._id,
+  });
+  const personalWorkflow = await Workflow.create({
+    ownerId: workerUser._id,
+    name: "Personal workflow",
+  });
+  const companyWorkflow = await Workflow.create({
+    ownerId: adminUser._id,
+    companyId: company._id,
+    teamId: team._id,
+    assignedUserIds: [workerUser._id],
+    name: "Assigned workflow",
+  });
+
+  const lastAdminDemotion = await admin
+    .patch(`/api/company/${company.id}/members/${adminMembership.id}`)
+    .set("Origin", clientOrigin)
+    .send({ role: "worker", teamId: team.id });
+  assert.equal(lastAdminDemotion.status, 409);
+  assert.equal(lastAdminDemotion.body.error.code, "LAST_COMPANY_ADMIN");
+  const lastAdminRemoval = await admin
+    .delete(`/api/company/${company.id}/members/${adminMembership.id}`)
+    .set("Origin", clientOrigin)
+    .send({});
+  assert.equal(lastAdminRemoval.status, 409);
+  assert.equal(lastAdminRemoval.body.error.code, "LAST_COMPANY_ADMIN");
+
+  const forbiddenUpdate = await worker
+    .patch(`/api/company/${company.id}/members/${workerMembership.id}`)
+    .set("Origin", clientOrigin)
+    .send({ role: "team_lead", teamId: team.id });
+  assert.equal(forbiddenUpdate.status, 403);
+
+  const foreignCompany = await Company.create({
+    applicationId: new mongoose.Types.ObjectId(),
+    name: "Another Company",
+  });
+  const foreignTeam = await CompanyTeam.create({
+    companyId: foreignCompany._id,
+    name: "Foreign Team",
+  });
+  const foreignMembership = await CompanyMembership.create({
+    companyId: foreignCompany._id,
+    userId: workerUser._id,
+    role: "worker",
+    teamId: foreignTeam._id,
+  });
+  const crossCompanyTeam = await admin
+    .patch(`/api/company/${company.id}/members/${workerMembership.id}`)
+    .set("Origin", clientOrigin)
+    .send({ role: "team_lead", teamId: foreignTeam.id });
+  assert.equal(crossCompanyTeam.status, 404);
+  const crossCompanyMember = await admin
+    .patch(`/api/company/${company.id}/members/${foreignMembership.id}`)
+    .set("Origin", clientOrigin)
+    .send({ role: "team_lead", teamId: team.id });
+  assert.equal(crossCompanyMember.status, 404);
+
+  await authenticatedAgent("second-membership-admin@example.com");
+  const secondAdmin = await User.findOne({
+    email: "second-membership-admin@example.com",
+  });
+  const secondAdminMembership = await CompanyMembership.create({
+    companyId: company._id,
+    userId: secondAdmin._id,
+    role: "company_admin",
+  });
+  await Company.updateOne(
+    { _id: company._id },
+    { $inc: { companyAdminCount: 1 } },
+  );
+  const demotedAdmin = await admin
+    .patch(`/api/company/${company.id}/members/${secondAdminMembership.id}`)
+    .set("Origin", clientOrigin)
+    .send({ role: "worker", teamId: team.id });
+  assert.equal(demotedAdmin.status, 200);
+  assert.equal((await Company.findById(company._id)).companyAdminCount, 1);
+  const promotedAdmin = await admin
+    .patch(`/api/company/${company.id}/members/${secondAdminMembership.id}`)
+    .set("Origin", clientOrigin)
+    .send({ role: "company_admin", teamId: null });
+  assert.equal(promotedAdmin.status, 200);
+  assert.equal((await Company.findById(company._id)).companyAdminCount, 2);
+  const removedAdmin = await admin
+    .delete(`/api/company/${company.id}/members/${secondAdminMembership.id}`)
+    .set("Origin", clientOrigin)
+    .send({});
+  assert.equal(removedAdmin.status, 204);
+  assert.equal((await Company.findById(company._id)).companyAdminCount, 1);
+
+  const changed = await admin
+    .patch(`/api/company/${company.id}/members/${workerMembership.id}`)
+    .set("Origin", clientOrigin)
+    .send({
+      role: "team_lead",
+      teamId: team.id,
+      reason: "Assign workflow ownership",
+    });
+  assert.equal(changed.status, 200);
+  assert.equal(changed.body.data.role, "team_lead");
+  assert.equal(changed.body.data.team.id, team.id);
+  assert.equal((await worker.get("/api/company/mine")).status, 401);
+
+  const changeEvent = await AuditLog.findOne({
+    action: "company.member.access_changed",
+    targetId: workerMembership._id,
+  });
+  assert.equal(changeEvent.actorUserId.toString(), adminUser._id.toString());
+  assert.equal(changeEvent.reason, "Assign workflow ownership");
+  assert.equal(changeEvent.details.previousRole, "worker");
+  assert.equal(changeEvent.details.role, "team_lead");
+  assert.equal(changeEvent.result, "success");
+
+  const removed = await admin
+    .delete(`/api/company/${company.id}/members/${workerMembership.id}`)
+    .set("Origin", clientOrigin)
+    .send({ reason: "Access no longer required" });
+  assert.equal(removed.status, 204);
+  assert.equal(
+    await CompanyMembership.exists({ _id: workerMembership._id }),
+    null,
+  );
+  assert.equal(
+    (await Workflow.findById(companyWorkflow._id)).assignedUserIds.length,
+    0,
+  );
+  assert.ok(await Workflow.findById(personalWorkflow._id));
+  assert.equal((await worker.get("/api/company/mine")).status, 401);
+  const removalEvent = await AuditLog.findOne({
+    action: "company.member.removed",
+    targetId: workerMembership._id,
+  });
+  assert.equal(removalEvent.actorUserId.toString(), adminUser._id.toString());
+  assert.equal(removalEvent.reason, "Access no longer required");
+});
+
+test("concurrent Company Admin demotions preserve one active administrator", async () => {
+  const firstEmail = "concurrent-admin-first@example.com";
+  const secondEmail = "concurrent-admin-second@example.com";
+  const firstAdmin = await authenticatedAgent(firstEmail);
+  const secondAdmin = await authenticatedAgent(secondEmail);
+  const firstUser = await User.findOne({ email: firstEmail });
+  const secondUser = await User.findOne({ email: secondEmail });
+  const application = await CompanyApplication.create({
+    companyName: "Concurrent Admin Test",
+    contactName: "Admins",
+    email: firstEmail,
+    activeEmail: firstEmail,
+  });
+  const company = await Company.create({
+    applicationId: application._id,
+    name: application.companyName,
+    companyAdminCount: 2,
+  });
+  const team = await CompanyTeam.create({
+    companyId: company._id,
+    name: "Operations",
+  });
+  const firstMembership = await CompanyMembership.create({
+    companyId: company._id,
+    userId: firstUser._id,
+    role: "company_admin",
+  });
+  const secondMembership = await CompanyMembership.create({
+    companyId: company._id,
+    userId: secondUser._id,
+    role: "company_admin",
+  });
+
+  const [firstChange, secondChange] = await Promise.all([
+    firstAdmin
+      .patch(`/api/company/${company.id}/members/${secondMembership.id}`)
+      .set("Origin", clientOrigin)
+      .send({ role: "worker", teamId: team.id }),
+    secondAdmin
+      .patch(`/api/company/${company.id}/members/${firstMembership.id}`)
+      .set("Origin", clientOrigin)
+      .send({ role: "worker", teamId: team.id }),
+  ]);
+  assert.equal(
+    [firstChange, secondChange].filter((response) => response.status === 200)
+      .length,
+    1,
+  );
+  assert.equal(
+    await CompanyMembership.countDocuments({
+      companyId: company._id,
+      role: "company_admin",
+    }),
+    1,
+  );
+  assert.equal((await Company.findById(company._id)).companyAdminCount, 1);
+});
+
+test("denial reason stays private and existing users keep personal workflows", async () => {
+  const admin = await superAdminAgent("company-review-admin@example.com");
+  const denialSubmission = await request(app)
+    .post("/api/company/applications")
+    .set("Origin", clientOrigin)
+    .send({
+      companyName: "Denied Company",
+      contactName: "Denied Contact",
+      email: "denied@example.com",
+    });
+  const deniedApplication = await CompanyApplication.findOne({
+    email: "denied@example.com",
+  });
+
+  const originalSendMail = transporter.sendMail;
+  const originalSmtpUser = process.env.SMTP_USER;
+  const originalSmtpPass = process.env.SMTP_PASS;
+  const sentEmails = [];
+  process.env.SMTP_USER = "test@example.com";
+  process.env.SMTP_PASS = "test-password";
+  transporter.sendMail = async (message) => {
+    sentEmails.push(message);
+    return { messageId: "company-denial-test" };
+  };
+
+  try {
+    const denied = await admin
+      .post(
+        `/api/admin/company-applications/${deniedApplication.id}/deny`,
+      )
+      .set("Origin", clientOrigin)
+      .send({ reason: "Internal underwriting note" });
+    assert.equal(denied.status, 200);
+    assert.equal(denied.body.data.status, "denied");
+    assert.equal(
+      denied.body.data.decisionNote,
+      "Internal underwriting note",
+    );
+    assert.equal(sentEmails.length, 1);
+    assert.equal(sentEmails[0].text.includes("Internal underwriting note"), false);
+
+    const existing = request.agent(app);
+    await existing
+      .post("/api/auth/register")
+      .set("Origin", clientOrigin)
+      .send({
+        name: "Personal User",
+        email: "existing-company-user@example.com",
+        password: testPassword,
+      });
+    const personalWorkflow = await existing
+      .post("/api/workflows")
+      .set("Origin", clientOrigin)
+      .send({ name: "Personal workflow" });
+    assert.equal(personalWorkflow.status, 201);
+    await CompanyApplication.create({
+      companyName: "Existing Account Co",
+      contactName: "Personal User",
+      email: "existing-company-user@example.com",
+      activeEmail: "existing-company-user@example.com",
+    });
+    const application = await CompanyApplication.findOne({
+      email: "existing-company-user@example.com",
+    });
+    const approval = await admin
+      .post(`/api/admin/company-applications/${application.id}/approve`)
+      .set("Origin", clientOrigin);
+    assert.equal(approval.status, 200);
+    const token = sentEmails[1].text.match(/token=([\da-f]{64})/i)?.[1];
+    assert.ok(token);
+
+    const unauthenticatedExistingAccount = await request(app)
+      .post("/api/company/invitations/accept")
+      .set("Origin", clientOrigin)
+      .send({ token });
+    assert.equal(unauthenticatedExistingAccount.status, 409);
+    assert.equal(
+      unauthenticatedExistingAccount.body.error.code,
+      "ACCOUNT_EXISTS",
+    );
+
+    const wrongAccount = await authenticatedAgent(
+      "wrong-company-invite-user@example.com",
+    );
+    const mismatchedAcceptance = await wrongAccount
+      .post("/api/company/invitations/accept")
+      .set("Origin", clientOrigin)
+      .send({ token });
+    assert.equal(mismatchedAcceptance.status, 403);
+    assert.equal(
+      mismatchedAcceptance.body.error.code,
+      "INVITATION_EMAIL_MISMATCH",
+    );
+
+    const accepted = await existing
+      .post("/api/company/invitations/accept")
+      .set("Origin", clientOrigin)
+      .send({ token });
+    assert.equal(accepted.status, 200);
+    assert.equal(accepted.body.data.user.email, "existing-company-user@example.com");
+    assert.equal(await Workflow.countDocuments({ ownerId: accepted.body.data.user.id }), 1);
+    assert.equal(
+      await User.countDocuments({ email: "existing-company-user@example.com" }),
+      1,
+    );
+  } finally {
+    transporter.sendMail = originalSendMail;
+    if (originalSmtpUser === undefined) delete process.env.SMTP_USER;
+    else process.env.SMTP_USER = originalSmtpUser;
+    if (originalSmtpPass === undefined) delete process.env.SMTP_PASS;
+    else process.env.SMTP_PASS = originalSmtpPass;
+  }
+  assert.equal(denialSubmission.status, 201);
 });
 
 test("rejects duplicate email registration with HTTP 409", async () => {

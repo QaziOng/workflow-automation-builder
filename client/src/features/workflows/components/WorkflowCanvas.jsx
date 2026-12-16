@@ -32,6 +32,7 @@ function WorkflowCanvas({
   selectedNodeId,
   canConnect,
   isReady,
+  editable = true,
 }) {
   const { fitView, screenToFlowPosition } = useReactFlow();
   const hasFitted = useRef(false);
@@ -45,6 +46,9 @@ function WorkflowCanvas({
 
   function handleDrop(event) {
     event.preventDefault();
+    if (!editable) {
+      return;
+    }
     const type = event.dataTransfer.getData("application/reactflow");
     if (!nodeTypes[type]) {
       return;
@@ -60,8 +64,10 @@ function WorkflowCanvas({
     <div
       className="h-full min-h-[520px] w-full max-[760px]:min-h-[55vh]"
       onDragOver={(event) => {
-        event.preventDefault();
-        event.dataTransfer.dropEffect = "move";
+        if (editable) {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+        }
       }}
       onDrop={handleDrop}
     >
@@ -76,6 +82,9 @@ function WorkflowCanvas({
           isValidConnection={canConnect}
           nodeTypes={nodeTypes}
           nodes={nodes}
+          nodesDraggable={editable}
+          nodesConnectable={editable}
+          deleteKeyCode={editable ? ["Backspace", "Delete"] : null}
           onConnect={onConnect}
           onEdgesChange={onEdgesChange}
           onNodeClick={(_event, node) => onSelectNode(node.id)}

@@ -1,5 +1,4 @@
 import Schedule from "../models/schedule.model.js";
-import Workflow from "../models/workflow.model.js";
 import Execution from "../models/execution.model.js";
 import ScheduledOccurrence from "../models/scheduled-occurrence.model.js";
 import WorkflowExecutionLock from "../models/workflow-execution-lock.model.js";
@@ -8,15 +7,12 @@ import { httpError } from "../utils/http-error.js";
 import { calculateNextRun } from "../services/schedule-recurrence.service.js";
 import { validateWorkflowGraph } from "../services/graph-validation.service.js";
 import { reconcilePendingFences } from "../services/scheduler.service.js";
+import { findAccessibleWorkflow } from "../services/workflow-access.service.js";
 
 function validateObjectId(id, code, message) {
   if (!/^[a-f\d]{24}$/i.test(id)) {
     throw httpError(404, code, message);
   }
-}
-
-function workflowNotFound() {
-  return httpError(404, "WORKFLOW_NOT_FOUND", "Workflow not found");
 }
 
 function scheduleNotFound() {
@@ -33,16 +29,21 @@ function assertMutableSchedule(schedule) {
   }
 }
 
-async function findOwnedWorkflow(req) {
-  validateObjectId(req.params.id, "WORKFLOW_NOT_FOUND", "Workflow not found");
-  const workflow = await Workflow.findOne({
-    _id: req.params.id,
-    ownerId: req.user._id,
-  });
-  if (!workflow) {
-    throw workflowNotFound();
-  }
+async function findWorkflow(req, manage = false) {
+  const { workflow } = await findAccessibleWorkflow(
+    req.params.id,
+    req.user._id,
+    { manage },
+  );
   return workflow;
+}
+
+function scheduleFilter(workflow, scheduleId) {
+  return {
+    ...(scheduleId ? { _id: scheduleId } : {}),
+    workflowId: workflow._id,
+    companyId: workflow.companyId || null,
+  };
 }
 
 function scheduleError(error) {
@@ -57,6 +58,7 @@ function scheduleData(body, workflow, now = new Date()) {
   const data = {
     workflowId: workflow._id,
     ownerId: workflow.ownerId,
+    companyId: workflow.companyId || null,
     name: body.name,
     active: body.active,
     type: body.type,
@@ -72,7 +74,7 @@ function scheduleData(body, workflow, now = new Date()) {
 }
 
 export async function createSchedule(req, res) {
-  const workflow = await findOwnedWorkflow(req);
+  const workflow = await findWorkflow(req, true);
   try {
     const graph = validateWorkflowGraph(workflow);
     if (graph.triggerType !== "schedule") {
@@ -106,11 +108,8 @@ export async function createSchedule(req, res) {
 }
 
 export async function listSchedules(req, res) {
-  const workflow = await findOwnedWorkflow(req);
-  const filter = {
-    workflowId: workflow._id,
-    ownerId: req.user._id,
-  };
+  const workflow = await findWorkflow(req);
+  const filter = scheduleFilter(workflow);
   if (req.query.page === undefined && req.query.limit === undefined) {
     const schedules = await Schedule.find(filter).sort({ createdAt: -1 });
     return res.status(200).json({ data: schedules });
@@ -180,17 +179,15 @@ export async function listSchedules(req, res) {
 }
 
 export async function getSchedule(req, res) {
-  await findOwnedWorkflow(req);
+  const workflow = await findWorkflow(req);
   validateObjectId(
     req.params.scheduleId,
     "SCHEDULE_NOT_FOUND",
     "Schedule not found",
   );
-  const schedule = await Schedule.findOne({
-    _id: req.params.scheduleId,
-    workflowId: req.params.id,
-    ownerId: req.user._id,
-  });
+  const schedule = await Schedule.findOne(
+    scheduleFilter(workflow, req.params.scheduleId),
+  );
   if (!schedule) {
     throw scheduleNotFound();
   }
@@ -198,18 +195,16 @@ export async function getSchedule(req, res) {
 }
 
 export async function updateSchedule(req, res) {
-  await findOwnedWorkflow(req);
+  const workflow = await findWorkflow(req, true);
   validateObjectId(
     req.params.scheduleId,
     "SCHEDULE_NOT_FOUND",
     "Schedule not found",
   );
 
-  const schedule = await Schedule.findOne({
-    _id: req.params.scheduleId,
-    workflowId: req.params.id,
-    ownerId: req.user._id,
-  });
+  const schedule = await Schedule.findOne(
+    scheduleFilter(workflow, req.params.scheduleId),
+  );
   if (!schedule) {
     throw scheduleNotFound();
   }
@@ -239,6 +234,7 @@ export async function updateSchedule(req, res) {
     _id: schedule._id,
     workflowId: schedule.workflowId,
     ownerId: schedule.ownerId,
+    companyId: schedule.companyId || null,
     status: { $in: ["active", "paused"] },
     version: scheduleVersionBeforeEdit,
     coordinationEpoch: scheduleCoordinationEpochBeforeEdit,
@@ -404,17 +400,15 @@ export async function updateSchedule(req, res) {
 }
 
 export async function cancelSchedule(req, res) {
-  await findOwnedWorkflow(req);
+  const workflow = await findWorkflow(req, true);
   validateObjectId(
     req.params.scheduleId,
     "SCHEDULE_NOT_FOUND",
     "Schedule not found",
   );
-  const current = await Schedule.findOne({
-    _id: req.params.scheduleId,
-    workflowId: req.params.id,
-    ownerId: req.user._id,
-  });
+  const current = await Schedule.findOne(
+    scheduleFilter(workflow, req.params.scheduleId),
+  );
   if (!current) {
     throw scheduleNotFound();
   }
@@ -431,9 +425,7 @@ export async function cancelSchedule(req, res) {
   }
   const schedule = await Schedule.findOneAndUpdate(
     {
-      _id: current._id,
-      workflowId: req.params.id,
-      ownerId: req.user._id,
+      ...scheduleFilter(workflow, current._id),
       status: current.status,
     },
     {
@@ -456,17 +448,13 @@ export async function cancelSchedule(req, res) {
 }
 
 export async function deleteSchedule(req, res) {
-  await findOwnedWorkflow(req);
+  const workflow = await findWorkflow(req, true);
   validateObjectId(
     req.params.scheduleId,
     "SCHEDULE_NOT_FOUND",
     "Schedule not found",
   );
-  const filter = {
-    _id: req.params.scheduleId,
-    workflowId: req.params.id,
-    ownerId: req.user._id,
-  };
+  const filter = scheduleFilter(workflow, req.params.scheduleId);
   const current = await Schedule.findOne(filter);
   if (!current) {
     throw scheduleNotFound();
@@ -523,17 +511,15 @@ export async function setScheduleActivation(req, res) {
 }
 
 async function changeScheduleLifecycle(req, status) {
-  await findOwnedWorkflow(req);
+  const workflow = await findWorkflow(req, true);
   validateObjectId(
     req.params.scheduleId,
     "SCHEDULE_NOT_FOUND",
     "Schedule not found",
   );
-  const schedule = await Schedule.findOne({
-    _id: req.params.scheduleId,
-    workflowId: req.params.id,
-    ownerId: req.user._id,
-  });
+  const schedule = await Schedule.findOne(
+    scheduleFilter(workflow, req.params.scheduleId),
+  );
   if (!schedule) {
     throw scheduleNotFound();
   }
@@ -558,9 +544,7 @@ async function changeScheduleLifecycle(req, status) {
   }
   const updated = await Schedule.findOneAndUpdate(
     {
-      _id: schedule._id,
-      workflowId: schedule.workflowId,
-      ownerId: schedule.ownerId,
+      ...scheduleFilter(workflow, schedule._id),
       status: schedule.status,
     },
     {

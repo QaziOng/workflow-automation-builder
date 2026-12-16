@@ -185,7 +185,7 @@ function AccountPage() {
                 Verify your email address
               </strong>
               <p className="m-0 text-[11px] leading-[1.45] text-[#737373]">
-                Receive a six-digit code, then enter it here to verify your
+                An OTP will be sent to your email address. Use it to verify your
                 account.
               </p>
             </div>

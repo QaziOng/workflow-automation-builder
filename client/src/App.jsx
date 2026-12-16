@@ -11,6 +11,11 @@ import MagicLinkPage from "./pages/auth/MagicLinkPage.jsx";
 import PasswordResetPage from "./pages/auth/PasswordResetPage.jsx";
 import ProtectedRoute from "./features/auth/components/ProtectedRoute.jsx";
 import AccountPage from "./pages/dashboard/AccountPage.jsx";
+import CompanyApplicationPage from "./pages/company/CompanyApplicationPage.jsx";
+import CompanyInvitationPage from "./pages/company/CompanyInvitationPage.jsx";
+import CompanyMemberInvitationPage from "./pages/company/CompanyMemberInvitationPage.jsx";
+import CompanyWorkspacePage from "./pages/company/CompanyWorkspacePage.jsx";
+import SuperAdminPage from "./pages/admin/SuperAdminPage.jsx";
 
 const WorkflowEditorPage = lazy(
   () => import("./pages/workflows/WorkflowEditorPage.jsx"),
@@ -41,6 +46,18 @@ function App() {
         <Route path="/" element={<HomeRoute />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route
+          path="/register-company"
+          element={<CompanyApplicationPage />}
+        />
+        <Route
+          path="/company-invitation"
+          element={<CompanyInvitationPage />}
+        />
+        <Route
+          path="/company-member-invitation"
+          element={<CompanyMemberInvitationPage />}
+        />
         <Route path="/verify-login" element={<LoginOtpPage />} />
         <Route path="/magic-login" element={<MagicLinkPage />} />
         <Route
@@ -52,7 +69,13 @@ function App() {
           element={<PasswordResetPage mode="reset" />}
         />
         <Route element={<ProtectedRoute />}>
+          <Route path="/admin" element={<SuperAdminPage />} />
           <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/company" element={<CompanyWorkspacePage />} />
+          <Route
+            path="/company/:companyId"
+            element={<CompanyWorkspacePage />}
+          />
           <Route
             path="/workflows"
             element={<DashboardPage showAllWorkflows />}

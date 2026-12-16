@@ -131,13 +131,33 @@ By default, the frontend is at `http://localhost:5173` and the API is at `http:/
 - On page load, the frontend calls the current-user endpoint to restore the session from the cookie. Unauthenticated users are redirected away from the protected dashboard and workflow editor to login.
 - Frontend API requests include credentials. The backend checks the configured client origin on state-changing requests that include an `Origin` header.
 
+### Super Admin access
+
+New accounts receive the regular `user` role. To grant Super Admin access, first create and verify the account, then run this command from `server` in PowerShell:
+
+```powershell
+$env:SUPER_ADMIN_EMAIL = "admin@example.com"
+npm run promote-super-admin
+Remove-Item Env:SUPER_ADMIN_EMAIL
+```
+
+The command promotes only an existing verified account and increments its authentication version, invalidating its current sessions. Sign in again after promotion. Admin API routes enforce the role on the server; the dashboard provides read-only user/company directories and company detail views alongside application review, company status controls, and audit history. Do not add Super Admin privileges through public registration or client-side profile updates.
+
 ## Email Verification
 
 New accounts are created as unverified. The dashboard reminder and Account page allow unverified users to request a six-digit email verification code without blocking workflow access. The modal accepts the current email or a replacement; the replacement is not saved until confirmation succeeds. Codes expire after ten minutes, allow five incorrect attempts, support resend after a sixty-second cooldown, and are hashed on the server. Verification endpoints always derive identity from the authenticated cookie.
 
+## Company Registration
+
+Applicants can submit a company name, contact name, and email from the company registration link on the sign-in and registration pages. A Super Admin reviews requests at `/admin` and can approve, deny, resend, or revoke an invitation. Approval emails a one-time invitation link that expires after seven days. The applicant uses that link to create the company and initial Company Admin membership. Existing users must sign in with the invited email and reopen the invitation link; their personal workflows remain separate.
+
+Company application and member-invitation routes are rate limited. Invitation tokens are stored as hashes, and company memberships are stored separately from global user roles. Company Admins can create teams, invite Company Admins, Team Leads, and Workers, and update or remove company memberships; Team Leads and Workers must be assigned to a team. A company must retain at least one Company Admin. Removing a member revokes their sessions and removes their direct assignments to company workflows, but preserves their user account and personal workflows. Membership changes and privileged company actions are recorded in the audit log, which Super Admins can view through the latest-100 endpoint and dashboard section. Existing users must accept an invitation while signed in with the invited email. Team Leads only see their assigned team's membership, Workers only see their own membership, and only Company Admins can manage teams and memberships.
+
+Workflows remain personal unless created with explicit company ownership. Company Admins can manage all company workflows, Team Leads can manage their assigned team's workflows, and Workers can view/run workflows assigned to them or their team without editing them. Company executions and schedules retain company ownership for history and authorization while existing personal workflows remain user-owned. Suspending a company blocks new webhook and manual executions and pauses its active schedules; executions already accepted continue, and reactivated companies' schedules remain paused until resumed by a Company Admin or Team Lead.
+
 ## Dashboard and Workflow Management
 
-The protected dashboard lists the signed-in user's workflows, showing their names, descriptions, update dates, node counts, and draft/active status. Users can create workflows, edit their name and description, open the editor, and delete workflows after confirmation. The editor supports synchronous manual runs, webhook credential provisioning/rotation/revocation, and webhook activation/deactivation.
+The protected dashboard lists the signed-in user's personal workflows and company workflows they can access, showing names, descriptions, update dates, node counts, and draft/active status. Users can create personal workflows; authorized Company Admins and Team Leads can manage company workflows. The editor supports synchronous manual runs, webhook credential provisioning/rotation/revocation, and webhook activation/deactivation according to the user's role.
 
 The backend scopes workflow list, read, update, and delete operations to the authenticated owner. Requests for another user's workflow return `404`, avoiding disclosure of whether that workflow exists.
 
@@ -172,6 +192,29 @@ All paths are relative to the API base URL (`http://localhost:5000/api` by defau
 | `POST` | `/auth/verify-email/request` | Send a new email verification OTP to the selected address. | Yes |
 | `POST` | `/auth/verify-email/resend` | Resend the active OTP after the cooldown. | Yes |
 | `POST` | `/auth/verify-email/confirm` | Consume the OTP and verify or update the account email. | Yes |
+| `POST` | `/company/applications` | Submit a rate-limited company registration request for manual review. | No |
+| `POST` | `/company/invitations/accept` | Accept an approved one-time company invitation; existing users must be signed in with the invited email, while new users create an account through the invitation. | Optional |
+| `POST` | `/company/invitations/members/accept` | Accept a company member invitation; existing users must be signed in with the invited email, while new users create a verified account through the invitation. | Optional |
+| `GET` | `/company/mine` | List the signed-in user's company memberships. | Yes |
+| `GET` | `/company/:companyId/workspace` | View the company and membership data visible to the signed-in member's role. | Company member |
+| `POST` | `/company/:companyId/teams` | Create a company team. | Company Admin |
+| `POST` | `/company/:companyId/invitations` | Email a one-time invitation for a Company Admin, Team Lead, or Worker. | Company Admin |
+| `PATCH` | `/company/:companyId/members/:membershipId` | Change a member's role and/or team; preserves at least one Company Admin and revokes the member's sessions after an access change. | Company Admin |
+| `DELETE` | `/company/:companyId/members/:membershipId` | Remove a membership, revoke the member's sessions, and clear direct company workflow assignments without deleting their account or personal workflows. | Company Admin |
+| `GET` | `/workflows?companyId=:companyId` | List workflows visible to the current member in that company. Without `companyId`, lists personal workflows and accessible company workflows. | Yes |
+| `POST` | `/workflows` | Create a personal workflow, or a company workflow using `companyId` and optional `teamId` / `assignedUserIds`. | Yes; company role required for company ownership |
+| `GET` | `/admin/users` | Search and paginate users, showing only public account fields and company memberships. Supports `search`, `role`, `verified`, `page`, and `limit`. | Super Admin |
+| `GET` | `/admin/companies` | Search and paginate companies with member, admin, team, and workflow counts. Supports `search`, `status`, `page`, and `limit`. | Super Admin |
+| `GET` | `/admin/companies/:companyId` | View a company's application contact, resource counts, and teams. | Super Admin |
+| `GET` | `/admin/companies/:companyId/members` | Filter company membership records by role and paginate public account details. Supports `role`, `page`, and `limit`. | Super Admin |
+| `GET` | `/admin/audit-log` | List up to the 100 most recent privileged company and membership events. | Super Admin |
+| `PATCH` | `/admin/companies/:companyId/status` | Suspend or reactivate a company. Suspensions pause active schedules; reactivation does not resume them. | Super Admin |
+| `GET` | `/admin/me` | Return the current Super Admin's public identity. | Super Admin |
+| `GET` | `/admin/company-applications` | List the latest 100 company applications. | Super Admin |
+| `POST` | `/admin/company-applications/:applicationId/approve` | Approve a request and email a one-time company setup link that expires after seven days. Repeating approval rotates and resends the link. | Super Admin |
+| `POST` | `/admin/company-applications/:applicationId/deny` | Deny a request with an optional private note and email a generic notification. | Super Admin |
+| `POST` | `/admin/company-applications/:applicationId/notify-denial` | Retry a failed denial notification. | Super Admin |
+| `POST` | `/admin/company-applications/:applicationId/revoke-invitation` | Revoke an approved invitation and return the request to pending review. | Super Admin |
 | `POST` | `/workflows` | Create an empty workflow owned by the current user. | Yes |
 | `GET` | `/workflows` | List the current user's workflows, most recently updated first. | Yes |
 | `GET` | `/workflows/:id` | Retrieve one workflow belonging to the current user. | Yes |

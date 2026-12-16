@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 
+import Company from "../models/company.model.js";
 import Execution from "../models/execution.model.js";
 import Workflow from "../models/workflow.model.js";
 import { executeWorkflow } from "../services/execution.service.js";
@@ -38,6 +39,12 @@ export async function receiveWebhook(req, res) {
       Buffer.from(credentialHash, "hex"),
       Buffer.from(workflow.webhookTokenHash, "hex"),
     )
+  ) {
+    throw webhookNotFound();
+  }
+  if (
+    workflow.companyId &&
+    !(await Company.exists({ _id: workflow.companyId, status: "active" }))
   ) {
     throw webhookNotFound();
   }
@@ -87,6 +94,7 @@ export async function receiveWebhook(req, res) {
   const execution = new Execution({
     workflowId: workflow._id,
     ownerId: workflow.ownerId,
+    companyId: workflow.companyId || null,
     triggerType: "webhook",
     snapshot: {
       name: workflow.name,

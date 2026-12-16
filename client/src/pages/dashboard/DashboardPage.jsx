@@ -335,6 +335,32 @@ function DashboardPage({ showAllWorkflows = false }) {
             </span>
             Workflows
           </NavLink>
+          <NavLink
+            className={({ isActive }) =>
+              `flex min-h-9 items-center gap-2 rounded-lg px-2 text-sm no-underline transition-colors duration-[140ms] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] max-[760px]:px-[10px] motion-reduce:transition-none ${
+                isActive
+                  ? "bg-[#f4f4f5] text-[#171717] shadow-[inset_2px_0_#285dc4]"
+                  : "text-[#525252] hover:bg-[#f4f4f5] hover:text-[#171717]"
+              }`
+            }
+            to="/company"
+          >
+            Company
+          </NavLink>
+          {user?.role === "super_admin" && user.isEmailVerified && (
+            <NavLink
+              className={({ isActive }) =>
+                `flex min-h-9 items-center gap-2 rounded-lg px-2 text-sm no-underline transition-colors duration-[140ms] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] max-[760px]:px-[10px] motion-reduce:transition-none ${
+                  isActive
+                    ? "bg-[#f4f4f5] text-[#171717] shadow-[inset_2px_0_#285dc4]"
+                    : "text-[#525252] hover:bg-[#f4f4f5] hover:text-[#171717]"
+                }`
+              }
+              to="/admin"
+            >
+              Super Admin
+            </NavLink>
+          )}
         </nav>
 
         <div className="mt-auto grid gap-2 border-t border-[#e5e5e7] pt-4 max-[760px]:hidden">
@@ -581,6 +607,7 @@ function DashboardPage({ showAllWorkflows = false }) {
                         >
                           Open
                         </Link>
+                        {workflow.permissions?.canManage && (
                         <button
                           className={`${secondaryButtonClass} cursor-pointer min-h-9 px-3 text-xs`}
                           onClick={() => openEditDialog(workflow)}
@@ -588,6 +615,8 @@ function DashboardPage({ showAllWorkflows = false }) {
                         >
                           Edit
                         </button>
+                        )}
+                        {workflow.permissions?.canManage && (
                         <button
                           className={`${dangerButtonClass} cursor-pointer min-h-9 px-3 text-xs`}
                           disabled={deletingWorkflowId === workflow._id}
@@ -598,6 +627,7 @@ function DashboardPage({ showAllWorkflows = false }) {
                             ? "Deleting…"
                             : "Delete"}
                         </button>
+                        )}
                       </div>
                       <details
                         aria-label={`Schedules for ${workflow.name}`}

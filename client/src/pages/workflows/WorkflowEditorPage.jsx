@@ -99,6 +99,8 @@ function WorkflowEditor({ workflowId }) {
   const [schedulesError, setSchedulesError] = useState("");
   const [schedulesLoadError, setSchedulesLoadError] = useState("");
   const [pendingScheduleChanges, setPendingScheduleChanges] = useState([]);
+  const canManage = Boolean(workflow?.permissions?.canManage);
+  const canExecute = Boolean(workflow?.permissions?.canExecute);
   const hasUnsavedChanges = isDirty || pendingScheduleChanges.length > 0;
   const orderedPaletteNodes = paletteOrder
     .map((type) => paletteNodes.find((item) => item.type === type))
@@ -434,7 +436,11 @@ function WorkflowEditor({ workflowId }) {
   }
 
   async function saveWorkflow() {
-    if (isSaving || (!isDirty && pendingScheduleChanges.length === 0)) {
+    if (
+      !canManage ||
+      isSaving ||
+      (!isDirty && pendingScheduleChanges.length === 0)
+    ) {
       return null;
     }
 
@@ -554,6 +560,9 @@ function WorkflowEditor({ workflowId }) {
   }
 
   async function runWorkflow() {
+    if (!canExecute) {
+      return;
+    }
     if (isSaving || isExecuting || isWebhookBusy) {
       return;
     }
@@ -978,14 +987,16 @@ function WorkflowEditor({ workflowId }) {
                 ? "Unsaved changes"
                 : "All changes saved"}
           </span>
-          <button
+          {canManage && (
+            <button
             className="cursor-pointer min-h-10 rounded-lg border border-transparent bg-[#285dc4] px-4 text-[13px] font-medium text-white hover:bg-[#214eaa] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] disabled:cursor-not-allowed disabled:opacity-50"
             disabled={!hasUnsavedChanges || isSaving}
             onClick={saveWorkflow}
             type="button"
           >
             {isSaving ? "Saving…" : "Save workflow"}
-          </button>
+            </button>
+          )}
           <button
             className="cursor-pointer inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[#d4d4d8] bg-white px-4 text-[13px] font-medium text-[#404040] hover:border-[#a1a1aa] hover:bg-[#f4f4f5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] disabled:cursor-not-allowed disabled:opacity-50"
             onClick={() => {
@@ -995,8 +1006,8 @@ function WorkflowEditor({ workflowId }) {
             type="button"
           >
             Execution history
-          </button>
-          <button
+            </button>
+          {canExecute && <button
             className="cursor-pointer inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[#d4d4d8] bg-white px-4 text-[13px] font-medium text-[#404040] hover:border-[#a1a1aa] hover:bg-[#f4f4f5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0] disabled:cursor-not-allowed disabled:opacity-50"
             disabled={isSaving || isExecuting || isWebhookBusy}
             onClick={() => {
@@ -1007,7 +1018,7 @@ function WorkflowEditor({ workflowId }) {
           >
             <PlayGlyph />
             Run workflow
-          </button>
+          </button>}
         </div>
       </header>
 
@@ -1311,7 +1322,14 @@ function WorkflowEditor({ workflowId }) {
         </div>
       )}
 
-      <div className="grid min-h-0 flex-1 grid-cols-[220px_minmax(300px,1fr)_285px] overflow-hidden max-[950px]:grid-cols-[185px_minmax(260px,1fr)_250px] max-[760px]:grid-cols-1 max-[760px]:grid-rows-[minmax(0,0.8fr)_minmax(0,1.4fr)_minmax(0,1fr)]">
+      <div
+        className={`grid min-h-0 flex-1 overflow-hidden ${
+          canManage
+            ? "grid-cols-[220px_minmax(300px,1fr)_285px] max-[950px]:grid-cols-[185px_minmax(260px,1fr)_250px] max-[760px]:grid-cols-1 max-[760px]:grid-rows-[minmax(0,0.8fr)_minmax(0,1.4fr)_minmax(0,1fr)]"
+            : "grid-cols-[minmax(300px,1fr)_285px] max-[760px]:grid-cols-1 max-[760px]:grid-rows-[minmax(0,1fr)_minmax(0,0.7fr)]"
+        }`}
+      >
+        {canManage && (
         <aside
           aria-label="Node library"
           className="min-h-0 min-w-0 overflow-y-auto overscroll-contain border-r border-[#e5e5e7] bg-white px-4 py-6 max-[950px]:px-4 max-[760px]:border-r-0 max-[760px]:border-b max-[760px]:p-4"
@@ -1412,6 +1430,7 @@ function WorkflowEditor({ workflowId }) {
             Cycles and converging branches are not supported.
           </p>
         </aside>
+        )}
 
         <section
           aria-label="Workflow canvas"
@@ -1420,6 +1439,7 @@ function WorkflowEditor({ workflowId }) {
           <ReactFlowProvider>
             <WorkflowCanvas
               canConnect={canConnect}
+              editable={canManage}
               isReady={!isLoading}
               onAddNode={addNode}
               onConnect={handleConnect}
@@ -1480,6 +1500,7 @@ function WorkflowEditor({ workflowId }) {
           schedulesHasNext={
             schedulesWorkflowId === workflowId && schedulesHasNext
           }
+          readOnly={!canManage}
           onLoadMoreSchedules={loadMoreSchedules}
         />
       </div>

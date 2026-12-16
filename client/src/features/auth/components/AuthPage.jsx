@@ -187,6 +187,15 @@ function AuthPage({ mode }) {
               {isRegister ? "Sign in" : "Create an account"}
             </Link>
           </p>
+          <p className="mt-3 text-center text-[13px] text-[#68788d]">
+            Registering for a business?{" "}
+            <Link
+              className="font-semibold text-[#285dc4] underline-offset-[3px] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#356fe0]"
+              to="/register-company"
+            >
+              Submit a company request
+            </Link>
+          </p>
         </div>
       </section>
 

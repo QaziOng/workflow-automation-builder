@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import Execution from "../models/execution.model.js";
 import Schedule from "../models/schedule.model.js";
 import ScheduledOccurrence from "../models/scheduled-occurrence.model.js";
+import Company from "../models/company.model.js";
 import Workflow from "../models/workflow.model.js";
 import WorkflowExecutionLock from "../models/workflow-execution-lock.model.js";
 import {
@@ -21,6 +22,7 @@ import { calculateNextRun } from "./schedule-recurrence.service.js";
 let schedulerTimer = null;
 let schedulerRunning = false;
 let schedulerAcceptingClaims = true;
+const schedulerCycles = new Set();
 const activeExecutions = new Map();
 const invalidScheduleTriggerReason = "Workflow trigger changed or is invalid";
 
@@ -420,6 +422,7 @@ async function createOrFindOccurrence(schedule, intendedAt, claimToken) {
     const occurrence = await ScheduledOccurrence.create({
       scheduleId: schedule._id,
       ownerId: schedule.ownerId,
+      companyId: schedule.companyId || null,
       workflowId: schedule.workflowId,
       intendedAt,
       uniqueKey: key,
@@ -560,6 +563,87 @@ async function cleanupLostCoordination({
       },
     },
   );
+}
+
+async function pauseSuspendedCompanySchedule({
+  schedule,
+  claimToken,
+  claimedBy,
+  coordinationEpoch,
+  occurrence,
+  lock,
+  execution = null,
+}) {
+  if (execution && execution.actionsStarted === false) {
+    const now = new Date();
+    const result = await Execution.updateOne(
+      {
+        _id: execution._id,
+        status: "Running",
+        actionsStarted: false,
+        lockOwnerToken: claimToken,
+      },
+      {
+        $set: {
+          status: "Failed",
+          error: {
+            code: "COMPANY_SUSPENDED",
+            message: "Company suspension prevented this scheduled execution",
+          },
+          completedAt: now,
+          durationMs: Math.max(0, now.getTime() - execution.startedAt.getTime()),
+        },
+      },
+    );
+    if (result.modifiedCount === 1) {
+      execution.status = "Failed";
+    }
+  }
+  await ScheduledOccurrence.updateOne(
+    {
+      _id: occurrence._id,
+      claimToken,
+      status: { $in: ["claimed", "running"] },
+    },
+    { $set: { status: "skipped", leaseExpiresAt: null } },
+  );
+  const paused = await Schedule.updateOne(
+    {
+      _id: schedule._id,
+      companyId: schedule.companyId,
+      version: schedule.version,
+      claimToken,
+      claimedBy,
+      coordinationEpoch,
+      status: { $in: ["active", "paused"] },
+    },
+    {
+      $set: {
+        status: "paused",
+        active: false,
+        pauseReason: "Company suspended",
+        runningOccurrenceId: null,
+        claimedBy: null,
+        claimToken: null,
+        claimedAt: null,
+        leaseExpiresAt: null,
+        dispatchReservation: null,
+      },
+    },
+  );
+  if (paused.modifiedCount === 1) {
+    await releaseWorkflowLock(lock, claimToken);
+  } else {
+    await cleanupLostCoordination({
+      schedule,
+      claimToken,
+      claimedBy,
+      coordinationEpoch,
+      occurrence,
+      execution,
+      lock,
+    });
+  }
 }
 
 async function reserveActionDispatch(
@@ -902,6 +986,7 @@ async function processClaimedSchedule(schedule) {
   const workflow = await Workflow.findOne({
     _id: schedule.workflowId,
     ownerId: schedule.ownerId,
+    companyId: schedule.companyId || null,
   });
   if (!workflow) {
     await ScheduledOccurrence.updateOne(
@@ -910,6 +995,24 @@ async function processClaimedSchedule(schedule) {
     );
     await releaseWorkflowLock(currentLock, claimToken);
     await cleanupFinishedSchedule(schedule, claimToken);
+    return;
+  }
+
+  if (
+    schedule.companyId &&
+    !(await Company.exists({
+      _id: schedule.companyId,
+      status: "active",
+    }))
+  ) {
+    await pauseSuspendedCompanySchedule({
+      schedule,
+      claimToken,
+      claimedBy,
+      coordinationEpoch,
+      occurrence,
+      lock: currentLock,
+    });
     return;
   }
 
@@ -940,6 +1043,7 @@ async function processClaimedSchedule(schedule) {
     execution = await Execution.create({
       workflowId: workflow._id,
       ownerId: schedule.ownerId,
+      companyId: schedule.companyId || null,
       triggerType: "schedule",
       status: "Running",
       scheduleId: schedule._id,
@@ -1051,6 +1155,26 @@ async function processClaimedSchedule(schedule) {
       occurrence,
       execution,
       lock: currentLock,
+    });
+    return;
+  }
+
+  if (
+    schedule.companyId &&
+    execution.actionsStarted === false &&
+    !(await Company.exists({
+      _id: schedule.companyId,
+      status: "active",
+    }))
+  ) {
+    await pauseSuspendedCompanySchedule({
+      schedule,
+      claimToken,
+      claimedBy,
+      coordinationEpoch,
+      occurrence,
+      lock: currentLock,
+      execution,
     });
     return;
   }
@@ -1849,19 +1973,23 @@ export function startScheduler() {
   schedulerTimer.unref?.();
 }
 
-async function runSchedulerCycle() {
-  try {
-    await recoverSchedulerState();
-  } catch (error) {
+function runSchedulerCycle() {
+  const cycle = recoverSchedulerState().catch((error) => {
     console.error("Scheduler cycle failed:", error);
-  }
+  });
+  schedulerCycles.add(cycle);
+  void cycle.then(() => schedulerCycles.delete(cycle));
+  return cycle;
 }
 
-export function stopScheduler() {
+export async function stopScheduler() {
   schedulerAcceptingClaims = false;
   if (schedulerTimer) {
     clearInterval(schedulerTimer);
     schedulerTimer = null;
+  }
+  while (schedulerCycles.size > 0) {
+    await Promise.all([...schedulerCycles]);
   }
 }
 

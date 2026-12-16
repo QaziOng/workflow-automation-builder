@@ -18,6 +18,12 @@ const scheduleSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    companyId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Company",
+      default: null,
+      index: true,
+    },
     name: {
       type: String,
       trim: true,

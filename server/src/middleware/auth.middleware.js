@@ -64,3 +64,23 @@ export async function requireAuth(req, res, next) {
     return next(error);
   }
 }
+
+export function requireSuperAdmin(req, res, next) {
+  if (
+    req.user?.role !== "super_admin" ||
+    req.user.isEmailVerified !== true
+  ) {
+    return next(
+      httpError(403, "FORBIDDEN", "Super Admin access is required"),
+    );
+  }
+
+  return next();
+}
+
+export function optionalAuth(req, res, next) {
+  if (!req.cookies?.authToken) {
+    return next();
+  }
+  return requireAuth(req, res, next);
+}

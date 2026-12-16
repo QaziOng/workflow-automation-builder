@@ -218,3 +218,123 @@ export async function sendMagicLoginEmail(email, loginUrl) {
     }),
   });
 }
+
+export async function sendCompanyInvitationEmail(email, invitationUrl) {
+  if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
+    const error = new Error(
+      "Email delivery is unavailable because SMTP credentials are not configured",
+    );
+    error.code = "SMTP_NOT_CONFIGURED";
+    throw error;
+  }
+
+  const safeInvitationUrl = escapeHtml(invitationUrl);
+  return transporter.sendMail({
+    from: process.env.SMTP_FROM || process.env.SMTP_USER,
+    to: email,
+    subject: "Your company registration is approved",
+    text: `Your company registration request has been approved. Complete company setup using this one-time link, which expires in 7 days:\n\n${invitationUrl}\n\nIf you did not submit this request, you can ignore this email.`,
+    attachments: [
+      {
+        filename: "workflow-builder-mark.png",
+        content: workflowLogo,
+        contentType: "image/png",
+        contentDisposition: "inline",
+        cid: "workflow-builder-mark",
+      },
+    ],
+    html: renderAuthEmail({
+      title: "Company registration approved",
+      description:
+        "Your company registration request has been approved. Use the link below to complete setup.",
+      content: `<p style="margin:0 0 16px;">
+  <a href="${safeInvitationUrl}" style="display:inline-block;background-color:#285dc4;border-radius:8px;padding:12px 20px;color:#ffffff;font-size:14px;line-height:1.4;font-weight:600;text-decoration:none;">Complete company setup</a>
+</p>
+<p style="margin:0;font-size:12px;line-height:1.7;color:#68788d;">
+  This one-time link expires in 7 days. If it does not work, contact the administrator.
+</p>`,
+      notice:
+        "If you did not submit this company registration request, you can safely ignore this email.",
+    }),
+  });
+}
+
+export async function sendCompanyMemberInvitationEmail(
+  email,
+  invitationUrl,
+  { companyName, role, teamName },
+) {
+  if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
+    const error = new Error(
+      "Email delivery is unavailable because SMTP credentials are not configured",
+    );
+    error.code = "SMTP_NOT_CONFIGURED";
+    throw error;
+  }
+
+  const safeInvitationUrl = escapeHtml(invitationUrl);
+  const roleLabel = role.replaceAll("_", " ");
+  const assignment = teamName ? ` as a ${roleLabel} on ${teamName}` : ` as a ${roleLabel}`;
+  const description = `You have been invited to join ${companyName}${assignment}.`;
+  return transporter.sendMail({
+    from: process.env.SMTP_FROM || process.env.SMTP_USER,
+    to: email,
+    subject: `Invitation to join ${companyName}`,
+    text: `${description} Accept this one-time invitation within 7 days:\n\n${invitationUrl}\n\nIf you did not expect this invitation, you can ignore this email.`,
+    attachments: [
+      {
+        filename: "workflow-builder-mark.png",
+        content: workflowLogo,
+        contentType: "image/png",
+        contentDisposition: "inline",
+        cid: "workflow-builder-mark",
+      },
+    ],
+    html: renderAuthEmail({
+      title: "Company invitation",
+      description,
+      content: `<p style="margin:0 0 16px;">
+  <a href="${safeInvitationUrl}" style="display:inline-block;background-color:#285dc4;border-radius:8px;padding:12px 20px;color:#ffffff;font-size:14px;line-height:1.4;font-weight:600;text-decoration:none;">Accept invitation</a>
+</p>
+<p style="margin:0;font-size:12px;line-height:1.7;color:#68788d;">
+  This one-time link expires in 7 days.
+</p>`,
+      notice:
+        "If you did not expect this invitation, you can safely ignore this email.",
+    }),
+  });
+}
+
+export async function sendCompanyApplicationDeniedEmail(email) {
+  if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
+    const error = new Error(
+      "Email delivery is unavailable because SMTP credentials are not configured",
+    );
+    error.code = "SMTP_NOT_CONFIGURED";
+    throw error;
+  }
+
+  return transporter.sendMail({
+    from: process.env.SMTP_FROM || process.env.SMTP_USER,
+    to: email,
+    subject: "Update on your company registration request",
+    text: "Your Workflow Builder company registration request was not approved. You may contact the administrator if you believe this was a mistake.",
+    attachments: [
+      {
+        filename: "workflow-builder-mark.png",
+        content: workflowLogo,
+        contentType: "image/png",
+        contentDisposition: "inline",
+        cid: "workflow-builder-mark",
+      },
+    ],
+    html: renderAuthEmail({
+      title: "Company registration update",
+      description:
+        "Your Workflow Builder company registration request was not approved.",
+      content: "",
+      notice:
+        "You may contact the administrator if you believe this decision was made in error.",
+    }),
+  });
+}

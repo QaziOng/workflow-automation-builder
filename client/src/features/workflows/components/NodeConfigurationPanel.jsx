@@ -57,6 +57,7 @@ function NodeConfigurationPanel({
   onDeleteSchedule,
   onLoadMoreSchedules,
   schedulesHasNext = false,
+  readOnly = false,
 }) {
   const config = node?.data?.config || {};
   const [creatingSchedule, setCreatingSchedule] = useState(false);
@@ -82,6 +83,24 @@ function NodeConfigurationPanel({
     document.addEventListener("keydown", closeOnEscape);
     return () => document.removeEventListener("keydown", closeOnEscape);
   }, [scheduleDialogOpen, schedulesBusy]);
+
+  if (readOnly) {
+    return (
+      <aside
+        aria-label="Workflow details"
+        className="min-h-0 min-w-0 overflow-y-auto border-l border-[#e5e5e7] bg-white px-4 py-6"
+      >
+        <p className="m-0 text-xs text-[#737373]">View only</p>
+        <h2 className="mt-1 text-base font-medium text-[#171717]">
+          Workflow settings
+        </h2>
+        <p className="mt-4 text-[13px] leading-5 text-[#525252]">
+          You can view this workflow and run it, but only its Company Admin or
+          Team Lead can change its settings.
+        </p>
+      </aside>
+    );
+  }
 
   return (
     <aside

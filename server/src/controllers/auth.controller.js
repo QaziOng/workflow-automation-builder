@@ -50,18 +50,19 @@ function getCookieOptions() {
   };
 }
 
-function toPublicUser(user) {
+export function toPublicUser(user) {
   return {
     id: user.id,
     name: user.name,
     email: user.email,
+    role: user.role,
     isEmailVerified: user.isEmailVerified,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   };
 }
 
-function issueAuthCookie(res, user) {
+export function issueAuthCookie(res, user) {
   const token = jwt.sign(
     { sub: user.id, ver: user.authVersion },
     getJwtSecret(),
