@@ -41,10 +41,12 @@ function getJwtSecret() {
 }
 
 function getCookieOptions() {
+  const isProduction = process.env.NODE_ENV === "production";
+
   return {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
+    secure: isProduction,
+    sameSite: isProduction ? "none" : "lax",
     path: "/",
     maxAge: tokenLifetimeSeconds * 1000,
   };
@@ -366,13 +368,21 @@ export async function resendLoginOtp(req, res) {
 
   const user = await User.findById(challenge.userId);
   if (!user?.isEmailVerified) {
-    throw httpError(410, "CHALLENGE_NOT_FOUND", "This sign-in challenge is no longer valid");
+    throw httpError(
+      410,
+      "CHALLENGE_NOT_FOUND",
+      "This sign-in challenge is no longer valid",
+    );
   }
   if (
     challenge.authVersion !== user.authVersion &&
     (challenge.authVersion !== undefined || user.authVersion !== 0)
   ) {
-    throw httpError(410, "CHALLENGE_NOT_FOUND", "This sign-in challenge is no longer valid");
+    throw httpError(
+      410,
+      "CHALLENGE_NOT_FOUND",
+      "This sign-in challenge is no longer valid",
+    );
   }
 
   const sentAt = new Date();
@@ -389,10 +399,7 @@ export async function resendLoginOtp(req, res) {
     },
     {
       $set: {
-        codeHash: hashOtp(
-          code,
-          getLoginOtpContext(user.id, challengeHash),
-        ),
+        codeHash: hashOtp(code, getLoginOtpContext(user.id, challengeHash)),
         expiresAt: getOtpExpiry(),
         lastSentAt: sentAt,
       },
@@ -440,13 +447,21 @@ export async function verifyLoginOtp(req, res) {
 
   const user = await User.findById(challenge.userId);
   if (!user?.isEmailVerified) {
-    throw httpError(410, "CHALLENGE_NOT_FOUND", "This sign-in challenge is no longer valid");
+    throw httpError(
+      410,
+      "CHALLENGE_NOT_FOUND",
+      "This sign-in challenge is no longer valid",
+    );
   }
   if (
     challenge.authVersion !== user.authVersion &&
     (challenge.authVersion !== undefined || user.authVersion !== 0)
   ) {
-    throw httpError(410, "CHALLENGE_NOT_FOUND", "This sign-in challenge is no longer valid");
+    throw httpError(
+      410,
+      "CHALLENGE_NOT_FOUND",
+      "This sign-in challenge is no longer valid",
+    );
   }
 
   const context = getLoginOtpContext(user.id, challengeHash);
@@ -617,11 +632,7 @@ export async function resendEmailVerification(req, res) {
   }
   if (challenge.expiresAt <= new Date()) {
     await challenge.deleteOne();
-    throw httpError(
-      410,
-      "OTP_EXPIRED",
-      "The verification code has expired",
-    );
+    throw httpError(410, "OTP_EXPIRED", "The verification code has expired");
   }
   if (!canResend(challenge.createdAt)) {
     throw httpError(
@@ -674,11 +685,7 @@ export async function confirmEmailVerification(req, res) {
   }
   if (challenge.expiresAt <= new Date()) {
     await challenge.deleteOne();
-    throw httpError(
-      410,
-      "OTP_EXPIRED",
-      "The verification code has expired",
-    );
+    throw httpError(410, "OTP_EXPIRED", "The verification code has expired");
   }
   if (!verifyOtpHash(code, challenge.codeHash)) {
     const attempted = await EmailVerification.findOneAndUpdate(
